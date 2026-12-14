@@ -10,3 +10,7 @@ export {
   ROS_MARKER_ARRAY_TYPE, ROS_MARKER_TYPE, toMarker, toMarkerArray,
   type RosColor, type RosMarker, type RosMarkerArray, type TorRosMarkerOptions,
 } from './jazzy/markers.js';
+export {
+  ROS_APPLY_PLANNING_SCENE_TYPE, toCollisionObject, toPlanningSceneDiff,
+  type RosCollisionObject, type RosPlanningSceneDiff, type TorRosSceneChanges,
+} from './jazzy/moveit.js';

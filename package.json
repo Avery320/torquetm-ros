@@ -20,6 +20,7 @@
     "docs"
   ],
   "scripts": {
+    "prepare": "pnpm build",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "pnpm build && node --test tests/*.test.mjs"
