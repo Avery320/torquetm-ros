@@ -1,6 +1,6 @@
 # torquetm-ros
 
-A TypeScript geometry conversion library for ROS 2 Jazzy Jalisco. This repository currently contains the geometry specification, message mapping, and source scaffold.
+A TypeScript geometry conversion library for ROS 2 Jazzy Jalisco.
 
 `torquetm-ros` 將 Torquetum 的幾何資料轉成 ROS 2 Jazzy 的原生訊息。Torquetum 透過既有 Geometry API 完成取樣、三角化與座標轉換，再以公開規格交給本套件。其他幾何核心也可提供同樣的資料。呼叫端選擇 topic，並透過 Foxglove Bridge、rosbridge 或自己的 ROS 2 publisher 發布。
 
@@ -20,18 +20,37 @@ Torquetum Geometry → 公開幾何規格 → Jazzy 訊息 → 呼叫端的 publ
 | [src/geometry-spec.ts](src/geometry-spec.ts) | 公開幾何契約的入口 |
 | [src/jazzy/shapes.ts](src/jazzy/shapes.ts) | 點、姿態、多邊形、平面、圖元與網格的訊息組裝 |
 | [src/jazzy/markers.ts](src/jazzy/markers.ts) | RViz 的 `Marker` 與 `MarkerArray` 組裝 |
-| [src/jazzy/moveit.ts](src/jazzy/moveit.ts) | MoveIt 的 `CollisionObject` 與 `PlanningScene` 差量組裝 |
+| [src/jazzy/moveit.ts](src/jazzy/moveit.ts) | 下一階段的 MoveIt 入口 |
 | [src/index.ts](src/index.ts) | 套件公開入口 |
 
-## 開發
+## 使用
 
-目前可安裝依賴、檢查 TypeScript 並建置骨架。幾何轉換、發布範例與 Jazzy 整合驗證會在後續開發中加入。
+`toPointStamped`、`toPoseStamped`、`toPolygonStamped`、`toPlane`、`toSolidPrimitive` 和 `toMesh` 組裝各自的 Jazzy 訊息。`toMarker` 和 `toMarkerArray` 將幾何轉成 RViz 可顯示的資料。Torquetum 的 11 種幾何可經 [幾何規格](docs/geometry-spec.md) 映射到這組 API。
+
+```ts
+import { ROS_MARKER_ARRAY_TYPE, toMarkerArray } from 'torquetm-ros';
+
+const message = toMarkerArray(
+  [{ id: 'point-1', geometry: { kind: 'point', position: [0.1, 0.2, 0.3] } }],
+  { frameId: 'world', stamp: { sec: 0, nanosec: 0 } },
+  { namespace: 'example' },
+);
+
+// Pass the message to the application's ROS publisher.
+bridge.publishTopic('/torquetum/geometry', ROS_MARKER_ARRAY_TYPE, message);
+```
+
+Marker 的名稱空間由發布來源與物件路徑組成。用同一組 `ns` 和 `id` 再次發布會更新原標記。這組轉換器產生 `ADD`，接收端會保留未更新的標記。發布端可用 `DELETE` 移除指定標記。時間戳為零時，tf2 會查找最新可用的變換。[ROS Marker](https://github.com/ros2/common_interfaces/blob/jazzy/visualization_msgs/msg/Marker.msg) · [tf2 查詢介面](https://github.com/ros2/geometry2/blob/jazzy/tf2/include/tf2/buffer_core.hpp)
+
+## 開發
 
 ```sh
 pnpm install
 pnpm typecheck
-pnpm build
+pnpm test
 ```
+
+`pnpm test` 會建置 `dist`，再驗證原生 Jazzy 訊息、群組位姿及網格索引。需要單獨更新 `dist` 時可執行 `pnpm build`。
 
 訊息規格以 ROS 2 Jazzy 的官方定義為準，ROS 端的整合驗證環境以 Ubuntu 24.04 上的 Jazzy 為基準。[Jazzy 官方發布說明](https://www.openrobotics.org/blog/2024/5/ros-jazzy-jalisco-released)
 

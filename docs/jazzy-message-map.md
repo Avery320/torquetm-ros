@@ -1,6 +1,6 @@
 # ROS 2 Jazzy 訊息對照表
 
-這份表是開發規格。ROS 2 Jazzy 的標準型別以 `common_interfaces` 為準，MoveIt 使用 Jazzy 發行的 `moveit_msgs 2.6.0`。位置、姿態與群組的解讀方式見 [幾何規格](geometry-spec.md)。[Jazzy common_interfaces](https://github.com/ros2/common_interfaces/tree/jazzy) · [Jazzy 發行清單](https://github.com/ros/rosdistro/blob/master/jazzy/distribution.yaml#L6828) · [MoveIt 2.6.0 訊息](https://github.com/moveit/moveit_msgs/tree/2.6.0/msg)
+ROS 2 Jazzy 的標準型別以 `common_interfaces` 為準。MoveIt 階段以 Jazzy 發行的 `moveit_msgs 2.6.0` 為目標。位置、姿態與群組的解讀方式見 [幾何規格](geometry-spec.md)。[Jazzy common_interfaces](https://github.com/ros2/common_interfaces/tree/jazzy) · [Jazzy 發行清單](https://github.com/ros/rosdistro/blob/master/jazzy/distribution.yaml#L6828) · [MoveIt 2.6.0 訊息](https://github.com/moveit/moveit_msgs/tree/2.6.0/msg)
 
 ## Tor 幾何對照
 
@@ -12,7 +12,7 @@
 | `line` | 兩個端點送入線段 Marker | `LINE_LIST` | 需指定碰撞形狀 |
 | `plane` | 定位用 `geometry_msgs/msg/PoseStamped`，無限平面用 `shape_msgs/msg/Plane` | 有限長度的坐標軸用 `LINE_LIST` | 明確指定為無限碰撞平面時用 `planes` |
 | `cross-section` | 單一簡單閉合輪廓可用 `PolygonStamped`，有孔或多個區域的填充改用 `Mesh` | 閉合輪廓用 `LINE_STRIP`，填充用 `TRIANGLE_LIST` | 明確選用填充網格時可用 `meshes` |
-| `polyline` | 單一簡單閉合平面輪廓可用 `PolygonStamped`，其他折線使用 Marker | `LINE_STRIP` | 需指定碰撞形狀 |
+| `polyline` | 單一簡單閉合平面輪廓可用 `PolygonStamped`，其他折線使用 Marker | 兩點線段用 `LINE_LIST`，其餘折線用 `LINE_STRIP` | 需指定碰撞形狀 |
 | `circle` | 利用既有取樣輸出閉合折線 | `LINE_STRIP` | 需指定碰撞形狀 |
 | `curve` | 弧、橢圓、NURBS 與擷取的 OCCT 邊皆可輸出取樣折線 | `LINE_STRIP` | 需指定碰撞形狀 |
 | `triangle-mesh` | `shape_msgs/msg/Mesh` | `TRIANGLE_LIST` | `meshes` |
@@ -22,9 +22,11 @@
 
 `PolygonStamped` 的 `Polygon` 使用 `Point32`，第一點與最後一點隱含相連。獨立的 `shape_msgs/Mesh` 只有頂點和三角面。當網格需要跟隨座標框架和姿態，使用帶 `Header` 及姿態的 Marker 或 `CollisionObject` 封裝。[PolygonStamped](https://github.com/ros2/common_interfaces/blob/jazzy/geometry_msgs/msg/PolygonStamped.msg) · [Polygon](https://github.com/ros2/common_interfaces/blob/jazzy/geometry_msgs/msg/Polygon.msg) · [Mesh](https://github.com/ros2/common_interfaces/blob/jazzy/shape_msgs/msg/Mesh.msg)
 
+Torquetum 第一階段的 `Publish Geometry` 將選取的幾何組成一個 `MarkerArray`。截面顯示所有外框、內孔與分離的輪廓。採用剛體擺放的 Box、Sphere 和 Cylinder 可直接使用 Marker 圖元。圓錐、其他 BRep 和需套用非剛體變換的 BRep 使用 Geometry 的三角網格。個別原生訊息由呼叫端選擇對應的轉換函式。
+
 ## 訊息開發順序
 
-1. **幾何與顯示**。支援 `PointStamped`、`PoseStamped`、`PolygonStamped`、`Plane`、`SolidPrimitive`、`Mesh`、`Marker` 與 `MarkerArray`。共用 ROS 的 `std_msgs/msg/Header`。按表驗證 11 種輸入的顯示、尺寸與座標。
+1. **幾何與顯示**。已支援 `PointStamped`、`PoseStamped`、`PolygonStamped`、`Plane`、`SolidPrimitive`、`Mesh`、`Marker` 與 `MarkerArray`。11 種 Tor 幾何均有顯示映射。
 2. **MoveIt 場景**。共用第一階段的圖元和網格，組成 `CollisionObject` 與 `PlanningScene`。物件姿態相對於其 `header.frame_id`，形狀姿態相對於物件。更新工作場景時，以 `is_diff = true` 傳遞有明確 ID 的物件變更。[CollisionObject 2.6.0](https://github.com/moveit/moveit_msgs/blob/2.6.0/msg/CollisionObject.msg) · [PlanningScene 2.6.0](https://github.com/moveit/moveit_msgs/blob/2.6.0/msg/PlanningScene.msg)
 3. **專用交換**。大量點資料再接 `sensor_msgs/msg/PointCloud2`。若接收端需要繼續編輯精確 CAD 幾何，再確認 STEP 或 BREP 的交換介面。[PointCloud2](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/PointCloud2.msg)
 

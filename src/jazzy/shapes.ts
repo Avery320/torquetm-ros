@@ -1,7 +1,189 @@
-/**
- * Pack evaluated geometry into standard ROS 2 Jazzy geometry and shape messages.
- *
- * Keep the point, pose, plane, primitive, and indexed mesh mappings here so
- * display and collision converters consume the same prepared geometry.
- */
-export {};
+import { Plane, Quaternion, Vector3, Matrix4 } from 'three';
+import type {
+  TorRosFrame,
+  TorRosMesh,
+  TorRosPlane,
+  TorRosPoint,
+  TorRosPolyline,
+  TorRosPose,
+  TorRosPrimitive,
+  TorRosRotation,
+} from '../geometry-spec.js';
+
+export interface RosPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export interface RosPose {
+  readonly position: RosPoint;
+  readonly orientation: RosPoint & { readonly w: number };
+}
+
+export interface RosMesh {
+  readonly vertices: readonly RosPoint[];
+  readonly triangles: readonly { readonly vertex_indices: readonly [number, number, number] }[];
+}
+
+const IDENTITY_POSE: TorRosPose = { position: [0, 0, 0], orientation: [0, 0, 0, 1] };
+const ROS_PRIMITIVES = { box: 1, sphere: 2, cylinder: 3, cone: 4 } as const;
+
+export function finite(value: number, label: string): number {
+  if (!Number.isFinite(value)) throw new Error(`${label} must be finite.`);
+  return value;
+}
+
+export function positive(value: number, label: string): number {
+  if (finite(value, label) <= 0) throw new Error(`${label} must be positive.`);
+  return value;
+}
+
+export function rosHeader({ frameId, stamp }: TorRosFrame) {
+  const frame_id = frameId.trim();
+  if (!frame_id) throw new Error('A ROS reference frame is required.');
+  if (!Number.isInteger(stamp.sec) || stamp.sec < -2147483648 || stamp.sec > 2147483647
+    || !Number.isInteger(stamp.nanosec) || stamp.nanosec < 0 || stamp.nanosec >= 1_000_000_000) {
+    throw new Error('Invalid ROS timestamp.');
+  }
+  return { frame_id, stamp: { ...stamp } };
+}
+
+export function rosPoint([x, y, z]: TorRosPoint): RosPoint {
+  return { x: finite(x, 'X'), y: finite(y, 'Y'), z: finite(z, 'Z') };
+}
+
+function quaternion(value: TorRosRotation): Quaternion {
+  const rotation = new Quaternion(...value);
+  const length = rotation.length();
+  if (!Number.isFinite(length) || length === 0) throw new Error('Invalid orientation.');
+  return rotation.normalize();
+}
+
+export function rosPose(pose: TorRosPose = IDENTITY_POSE): RosPose {
+  const { x, y, z, w } = quaternion(pose.orientation);
+  return { position: rosPoint(pose.position), orientation: { x, y, z, w } };
+}
+
+/** Compose the child-to-parent pose with the parent's placement in the reference frame. */
+export function composePoses(parent?: TorRosPose, child?: TorRosPose): TorRosPose | undefined {
+  if (!parent || !child) return parent ?? child;
+  const parentRotation = quaternion(parent.orientation);
+  const position = new Vector3(...child.position).applyQuaternion(parentRotation)
+    .add(new Vector3(...parent.position)).toArray();
+  const { x, y, z, w } = parentRotation.multiply(quaternion(child.orientation));
+  return {
+    position,
+    orientation: [x, y, z, w],
+  };
+}
+
+export function planePose(plane: TorRosPlane): TorRosPose {
+  // Use the normal as local Z and rebuild the other axes as a right-handed basis.
+  const normal = new Vector3(...plane.normal).normalize();
+  const y = new Vector3().crossVectors(normal, new Vector3(...plane.direction)).normalize();
+  if (!Number.isFinite(y.lengthSq()) || y.lengthSq() === 0) throw new Error('Invalid plane axes.');
+  const x = new Vector3().crossVectors(y, normal);
+  const rotation = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, normal));
+  return {
+    position: plane.origin,
+    orientation: [rotation.x, rotation.y, rotation.z, rotation.w],
+  };
+}
+
+export function toPointStamped(point: TorRosPoint, frame: TorRosFrame, pose?: TorRosPose) {
+  const position = composePoses(pose, { position: point, orientation: IDENTITY_POSE.orientation })!.position;
+  return { header: rosHeader(frame), point: rosPoint(position) };
+}
+
+export function toPoseStamped(plane: TorRosPlane, frame: TorRosFrame, placement?: TorRosPose) {
+  return { header: rosHeader(frame), pose: rosPose(composePoses(placement, planePose(plane))) };
+}
+
+export function polylinePoints({ points, closed }: TorRosPolyline): RosPoint[] {
+  const result = points.map(rosPoint);
+  const first = result[0];
+  const last = result.at(-1);
+  if (closed && first && last && first.x === last.x && first.y === last.y && first.z === last.z) result.pop();
+  if (result.length < (closed ? 3 : 2)) throw new Error('Polyline has too few points.');
+  return result;
+}
+
+export function toPolygonStamped(contour: TorRosPolyline, frame: TorRosFrame, pose?: TorRosPose) {
+  if (!contour.closed) throw new Error('PolygonStamped requires a closed planar contour.');
+  const points = polylinePoints(contour);
+  // Measure planarity relative to the contour origin and extent.
+  const origin = new Vector3(...contour.points[0]!);
+  const offsets = contour.points.slice(1).map((point) => new Vector3(...point).sub(origin));
+  const size = offsets.reduce((largest, offset) => Math.max(largest, offset.length()), 1);
+  const direction = offsets.find((offset) => offset.lengthSq() > 0);
+  const normal = new Vector3();
+  if (!direction || !offsets.some((offset) => normal.crossVectors(direction, offset).lengthSq() > 0)) {
+    throw new Error('PolygonStamped requires non-collinear points.');
+  }
+  const plane = new Plane().setFromNormalAndCoplanarPoint(normal.normalize(), new Vector3());
+  if (offsets.some((offset) => Math.abs(plane.distanceToPoint(offset)) > size * 1e-9)) {
+    throw new Error('PolygonStamped requires a planar contour.');
+  }
+  const rotation = quaternion(pose?.orientation ?? IDENTITY_POSE.orientation);
+  const translation = new Vector3(...(pose?.position ?? IDENTITY_POSE.position));
+  return {
+    header: rosHeader(frame),
+    polygon: { points: points.map(({ x, y, z }) => {
+      const position = new Vector3(x, y, z).applyQuaternion(rotation).add(translation);
+      // PolygonStamped carries Point32 vertices.
+      return rosPoint([Math.fround(position.x), Math.fround(position.y), Math.fround(position.z)]);
+    }) },
+  };
+}
+
+export function toPlane(plane: TorRosPlane, pose?: TorRosPose): { coef: [number, number, number, number] } {
+  const placement = composePoses(pose, planePose(plane))!;
+  const normal = new Vector3(0, 0, 1).applyQuaternion(quaternion(placement.orientation));
+  const origin = new Vector3(...placement.position);
+  // The origin lies on the plane, so d = −normal · origin in ax + by + cz + d = 0.
+  return { coef: [...normal.toArray(), finite(-normal.dot(origin), 'Plane coefficient')] };
+}
+
+export function toSolidPrimitive(primitive: TorRosPrimitive) {
+  const type = ROS_PRIMITIVES[primitive.shape];
+  if (primitive.shape === 'box') return { type, dimensions: primitive.size.map((v) => positive(v, 'Box size')), polygon: { points: [] } };
+  const radius = positive(primitive.radius, 'Radius');
+  // Jazzy stores cylinder and cone dimensions in height, radius order.
+  const dimensions = primitive.shape === 'sphere' ? [radius] : [positive(primitive.height, 'Height'), radius];
+  return { type, dimensions, polygon: { points: [] } };
+}
+
+export function toMesh({ positions, indices }: TorRosMesh): RosMesh {
+  if (positions.length < 9 || positions.length % 3 !== 0) throw new Error('Mesh positions must contain complete vertices.');
+  const vertexCount = positions.length / 3;
+  const indexCount = indices?.length ?? vertexCount;
+  if (indexCount < 3 || indexCount % 3 !== 0) throw new Error('Mesh must contain complete triangles.');
+  const vertices = Array.from({ length: vertexCount }, (_, index) => {
+    const offset = index * 3;
+    return rosPoint([positions[offset]!, positions[offset + 1]!, positions[offset + 2]!]);
+  });
+  const triangles: RosMesh['triangles'][number][] = [];
+  const first = new Vector3();
+  const second = new Vector3();
+  const third = new Vector3();
+  for (let offset = 0; offset < indexCount; offset += 3) {
+    const a = indices ? indices[offset]! : offset;
+    const b = indices ? indices[offset + 1]! : offset + 1;
+    const c = indices ? indices[offset + 2]! : offset + 2;
+    if (![a, b, c].every((index) => Number.isInteger(index) && index >= 0 && index < vertexCount && index <= 0xffffffff)) {
+      throw new Error('Mesh triangle index is out of range.');
+    }
+    const va = vertices[a]!;
+    const vb = vertices[b]!;
+    const vc = vertices[c]!;
+    first.set(va.x, va.y, va.z);
+    second.set(vb.x, vb.y, vb.z).sub(first);
+    third.set(vc.x, vc.y, vc.z).sub(first);
+    // The cross product length is twice the triangle area.
+    const areaSquared = second.cross(third).lengthSq();
+    if (!Number.isFinite(areaSquared) || areaSquared === 0) throw new Error('Mesh contains a degenerate triangle.');
+    triangles.push({ vertex_indices: [a, b, c] });
+  }
+  return { vertices, triangles };
+}

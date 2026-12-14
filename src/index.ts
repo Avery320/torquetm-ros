@@ -1,7 +1,12 @@
-/**
- * Public entry point for geometry contracts and ROS 2 Jazzy conversions.
- *
- * Export converters here once their behavior matches the documented geometry
- * and message mapping contracts.
- */
-export {};
+export type {
+  TorRosFrame, TorRosGeometry, TorRosGeometryItem, TorRosMesh, TorRosPlane,
+  TorRosPoint, TorRosPolyline, TorRosPose, TorRosPrimitive, TorRosRotation,
+} from './geometry-spec.js';
+export {
+  toMesh, toPlane, toPointStamped, toPolygonStamped, toPoseStamped, toSolidPrimitive,
+  type RosMesh, type RosPoint, type RosPose,
+} from './jazzy/shapes.js';
+export {
+  ROS_MARKER_ARRAY_TYPE, ROS_MARKER_TYPE, toMarker, toMarkerArray,
+  type RosColor, type RosMarker, type RosMarkerArray, type TorRosMarkerOptions,
+} from './jazzy/markers.js';

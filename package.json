@@ -21,9 +21,14 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "pnpm build && node --test tests/*.test.mjs"
   },
   "devDependencies": {
+    "@types/three": "0.152.1",
     "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "three": "0.152.2"
   }
 }

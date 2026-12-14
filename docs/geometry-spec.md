@@ -16,14 +16,16 @@
 
 下列資料形狀是所有幾何來源共用的轉換入口。同一種輸出可來自 Modeling、Asterism、匯入檔案或其他幾何核心。
 
+每個 `TorRosGeometryItem` 以 `id` 和 `geometry` 表示一筆資料，並可帶 `pose`。同一群組內的子項目各有自己的 ID 和局部姿態。
+
 | 類型 | 資料 |
 | --- | --- |
-| `point` | 局部 `x, y, z` 座標。 |
+| `point` | `position` 保存局部 `x, y, z` 座標。 |
 | `polyline` | 有序的三維頂點與 `closed`。閉合時由輸出格式補上閉合段。直線由兩個端點構成，圓、弧、NURBS 和 BRep 邊由幾何提供端取樣。 |
 | `plane` | 局部原點 `origin`、法向量 `normal` 與 X 軸方向 `direction`。法向量與 X 軸方向為互相垂直的單位向量。 |
-| `primitive` | Box 的三軸邊長、Sphere 的半徑，以及 Cylinder 或 Cone 的高度與半徑。尺寸為正值，圖元的包圍盒中心位於局部原點，Cylinder 與 Cone 沿局部 Z 軸。 |
+| `primitive` | Box 的三軸邊長、Sphere 的半徑，以及 Cylinder 或 Cone 的高度與半徑。尺寸為正值，圖元的包圍盒中心位於局部原點，Cylinder 與 Cone 沿局部 Z 軸。Cone 用於 Marker 時，提供同一局部座標系的 `mesh`。 |
 | `mesh` | `positions` 依序以三個數值保存一個頂點，`indices` 以三個零起算的頂點索引保存一個三角面。不帶索引時，依序每三個頂點組成一個三角面。索引須落在頂點範圍內，三角面須有非零面積。 |
-| `group` | 有序的幾何成員。各成員保有自己的物件擺放，可再包含群組。輸出依目標訊息組合成員。 |
+| `group` | `members` 保存有序的幾何項目，可再包含群組。輸出依目標訊息組合成員。 |
 
 平面作為定位基準時，保留原點與兩個方向來建立姿態。當它明確代表無限平面時，使用其法向量與原點求平面方程。截面可提供多條閉合輪廓，也可提供依原填充規則三角化的網格。輸出填充網格時須保留孔洞和分離區域。[ROS Plane](https://github.com/ros2/common_interfaces/blob/jazzy/shape_msgs/msg/Plane.msg) · [ROS SolidPrimitive](https://github.com/ros2/common_interfaces/blob/jazzy/shape_msgs/msg/SolidPrimitive.msg)
 
