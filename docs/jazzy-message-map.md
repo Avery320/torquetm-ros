@@ -27,7 +27,7 @@ Torquetum 第一階段的 `Publish Geometry` 將選取的幾何組成一個 `Mar
 ## 訊息開發順序
 
 1. **幾何與顯示**。已支援 `PointStamped`、`PoseStamped`、`PolygonStamped`、`Plane`、`SolidPrimitive`、`Mesh`、`Marker` 與 `MarkerArray`。11 種 Tor 幾何均有顯示映射。
-2. **MoveIt 場景**。共用第一階段的圖元和網格，組成 `CollisionObject` 與 `PlanningScene`。物件姿態相對於其 `header.frame_id`，形狀姿態相對於物件。更新工作場景時，以 `is_diff = true` 傳遞有明確 ID 的物件變更。[CollisionObject 2.6.0](https://github.com/moveit/moveit_msgs/blob/2.6.0/msg/CollisionObject.msg) · [PlanningScene 2.6.0](https://github.com/moveit/moveit_msgs/blob/2.6.0/msg/PlanningScene.msg)
-3. **專用交換**。大量點資料再接 `sensor_msgs/msg/PointCloud2`。若接收端需要繼續編輯精確 CAD 幾何，再確認 STEP 或 BREP 的交換介面。[PointCloud2](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/PointCloud2.msg)
+2. **MoveIt 場景**。已共用第一階段的圖元和網格，組成 `CollisionObject` 與 `PlanningScene`。物件姿態相對於其 `header.frame_id`，形狀姿態相對於物件。更新世界場景時，以 `is_diff = true` 傳遞有明確 ID 的物件變更。[CollisionObject 2.6.0](https://github.com/moveit/moveit_msgs/blob/2.6.0/msg/CollisionObject.msg) · [PlanningScene 2.6.0](https://github.com/moveit/moveit_msgs/blob/2.6.0/msg/PlanningScene.msg)
+3. **基準與點雲**。點位與工作平面可分別發布為 `PointStamped` 和 `PoseStamped`。`PointCloud2` 已支援解碼為來源框架的 XYZ 公尺座標。精確 CAD 幾何的 STEP 或 BREP 交換留待專用介面。[PointCloud2](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/PointCloud2.msg)
 
 `torquetm-ros` 提供訊息型別與欄位資料。topic 名稱、連線、編碼與發布由呼叫端提供，故同一份轉換結果可交給不同的 ROS 2 傳輸介面。

@@ -21,6 +21,7 @@ Torquetum Geometry → 公開幾何規格 → Jazzy 訊息 → 呼叫端的 publ
 | [src/jazzy/shapes.ts](src/jazzy/shapes.ts) | 點、姿態、多邊形、平面、圖元與網格的訊息組裝 |
 | [src/jazzy/markers.ts](src/jazzy/markers.ts) | RViz 的 `Marker` 與 `MarkerArray` 組裝 |
 | [src/jazzy/moveit.ts](src/jazzy/moveit.ts) | `CollisionObject` 與 MoveIt 世界場景差量 |
+| [src/jazzy/point-cloud.ts](src/jazzy/point-cloud.ts) | `PointCloud2` 取出公尺 XYZ 與來源框架 |
 | [src/index.ts](src/index.ts) | 套件公開入口 |
 
 ## 使用
@@ -43,6 +44,8 @@ bridge.publishTopic('/torquetum/geometry', ROS_MARKER_ARRAY_TYPE, message);
 Marker 的名稱空間由發布來源與物件路徑組成。用同一組 `ns` 和 `id` 再次發布會更新原標記。這組轉換器產生 `ADD`，接收端會保留未更新的標記。發布端可用 `DELETE` 移除指定標記。時間戳為零時，tf2 會查找最新可用的變換。[ROS Marker](https://github.com/ros2/common_interfaces/blob/jazzy/visualization_msgs/msg/Marker.msg) · [tf2 查詢介面](https://github.com/ros2/geometry2/blob/jazzy/tf2/include/tf2/buffer_core.hpp)
 
 `toPlanningSceneDiff({ add, remove })` 組裝 MoveIt 的世界場景差量。以同一個 ID 加入可更新碰撞物件，移除需指定 ID。群組的局部位姿保留在各碰撞形狀上。呼叫端可將結果放入 `ApplyPlanningScene` 請求的 `scene` 欄位。[MoveIt 2.6.0](https://github.com/moveit/moveit_msgs/blob/2.6.0/srv/ApplyPlanningScene.srv)
+
+`readPointCloud2(message)` 依來源的欄位、位元組順序與每列步距解碼。輸出為來源框架的連續 XYZ 公尺座標，供呼叫端以 TF 定位和呈現。無效的 XYZ 樣本會略過。[Jazzy PointCloud2](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/PointCloud2.msg)
 
 ## 開發
 
