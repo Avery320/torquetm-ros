@@ -15,6 +15,6 @@ export {
   type RosCollisionObject, type RosPlanningSceneDiff, type TorRosSceneChanges,
 } from './jazzy/moveit.js';
 export {
-  ROS_POINT_CLOUD_TYPE, readPointCloud2,
+  ROS_POINT_CLOUD_TYPE, readPointCloud2, toPointCloud2,
   type RosPointCloud2, type RosPointField, type TorRosPointCloud,
 } from './jazzy/point-cloud.js';

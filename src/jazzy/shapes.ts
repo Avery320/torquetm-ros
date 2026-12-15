@@ -106,9 +106,13 @@ export function planePose(plane: TorRosPlane): TorRosPose {
   };
 }
 
-export function toPointStamped(point: TorRosPoint, frame: TorRosFrame, pose?: TorRosPose) {
+export function rosPointInFrame(point: TorRosPoint, pose?: TorRosPose): RosPoint {
   const position = composePoses(pose, { position: point, orientation: IDENTITY_POSE.orientation })!.position;
-  return { header: rosHeader(frame), point: rosPoint(position) };
+  return rosPoint(position);
+}
+
+export function toPointStamped(point: TorRosPoint, frame: TorRosFrame, pose?: TorRosPose) {
+  return { header: rosHeader(frame), point: rosPointInFrame(point, pose) };
 }
 
 export function toPoseStamped(plane: TorRosPlane, frame: TorRosFrame, placement?: TorRosPose) {

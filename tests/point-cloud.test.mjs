@@ -1,11 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readPointCloud2 } from '../dist/index.js';
+import { readPointCloud2, toPointCloud2 } from '../dist/index.js';
 
 const cloud = {
   header: { frame_id: 'lidar' }, width: 2, height: 2, point_step: 24, row_step: 52, is_bigendian: true,
   fields: ['z', 'x', 'y'].map((name) => ({ name, datatype: 8, count: 1, offset: 'xyz'.indexOf(name) * 8 })),
 };
+
+test('packs points in the cloud frame and rejects non-point members', () => {
+  const frame = { frameId: 'map', stamp: { sec: 1, nanosec: 0 } };
+  const members = [
+    { id: 'a', geometry: { kind: 'point', position: [0, 1, 2] } },
+    { id: 'b', geometry: { kind: 'point', position: [3, 4, 5] } },
+  ];
+  const group = {
+    id: 'points', geometry: { kind: 'group', members },
+    pose: { position: [1, 0, 0], orientation: [0, 0, 1, 0] },
+  };
+  const message = toPointCloud2([group], frame);
+  assert.deepEqual(message.header, { frame_id: 'map', stamp: frame.stamp });
+  assert.deepEqual([...readPointCloud2(message).positions], [1, -1, 2, -2, -4, 5]);
+  members.push({ id: 'line', geometry: { kind: 'polyline', points: [[0, 0, 0], [1, 0, 0]], closed: false } });
+  assert.throws(() => toPointCloud2([group], frame), /only Points/);
+});
 
 test('decodes organized big-endian rows with padding and omits invalid XYZ samples', () => {
   const bytes = Buffer.alloc(104);

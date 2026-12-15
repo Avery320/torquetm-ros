@@ -1,3 +1,6 @@
+import type { TorRosFrame, TorRosGeometryItem } from '../geometry-spec.js';
+import { finite, placedGeometry, rosHeader, rosPointInFrame, type RosPoint } from './shapes.js';
+
 export const ROS_POINT_CLOUD_TYPE = 'sensor_msgs/msg/PointCloud2';
 
 export interface RosPointField {
@@ -24,6 +27,10 @@ export interface TorRosPointCloud {
   readonly positions: Float32Array;
 }
 
+const XYZ = ['x', 'y', 'z'] as const;
+const FLOAT32 = 7;
+const FLOAT32_BYTES = Float32Array.BYTES_PER_ELEMENT;
+
 const FIELD_TYPES = {
   1: ['getInt8', 1],
   2: ['getUint8', 1],
@@ -31,9 +38,40 @@ const FIELD_TYPES = {
   4: ['getUint16', 2],
   5: ['getInt32', 4],
   6: ['getUint32', 4],
-  7: ['getFloat32', 4],
+  [FLOAT32]: ['getFloat32', FLOAT32_BYTES],
   8: ['getFloat64', 8],
 } as const;
+
+/** Pack evaluated points in the message frame as an unorganized XYZ point cloud. */
+export function toPointCloud2(items: readonly TorRosGeometryItem[], frame: TorRosFrame) {
+  const header = rosHeader(frame);
+  const points: RosPoint[] = [];
+
+  for (const { geometry, pose } of placedGeometry(items)) {
+    if (geometry.kind === 'group') continue;
+    if (geometry.kind !== 'point') throw new Error('PointCloud2 accepts only Points.');
+    points.push(rosPointInFrame(geometry.position, pose));
+  }
+
+  if (points.length === 0) throw new Error('Select Points to publish as PointCloud2.');
+  const pointStep = XYZ.length * FLOAT32_BYTES;
+  const rowStep = points.length * pointStep;
+  if (rowStep > 0xffffffff) throw new Error('PointCloud2 exceeds the maximum row size.');
+  const bytes = new Uint8Array(rowStep);
+  const view = new DataView(bytes.buffer);
+  const fields = XYZ.map((name, axis) => ({ name, offset: axis * FLOAT32_BYTES, datatype: FLOAT32, count: 1 }));
+  for (const [index, point] of points.entries()) {
+    for (const { name, offset } of fields) {
+      view.setFloat32(index * pointStep + offset, finite(Math.fround(point[name]), `PointCloud2 ${name}`), true);
+    }
+  }
+  return {
+    header, width: points.length, height: 1, fields, is_bigendian: false,
+    point_step: pointStep, row_step: rowStep, is_dense: true,
+    // A byte array can be serialized by both CDR and JSON bridges.
+    data: Array.from(bytes),
+  };
+}
 
 function readBytes(data: RosPointCloud2['data']): Uint8Array {
   // Foxglove decodes uint8[] to a buffer. rosbridge may send it as base64 JSON.
@@ -57,7 +95,7 @@ export function readPointCloud2(message: RosPointCloud2): TorRosPointCloud {
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const littleEndian = !message.is_bigendian;
-  const [readX, readY, readZ] = ['x', 'y', 'z'].map((axis) => {
+  const [readX, readY, readZ] = XYZ.map((axis) => {
     const field = fields.find(({ name }) => name === axis);
     const format = field && FIELD_TYPES[field.datatype as keyof typeof FIELD_TYPES];
     if (!field || !format || field.count !== 1 || !Number.isInteger(field.offset)
