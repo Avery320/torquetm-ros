@@ -1,5 +1,5 @@
 import type { TorRosFrame, TorRosGeometryItem } from '../geometry-spec.js';
-import { finite, placedGeometry, rosHeader, rosPointInFrame, type RosPoint } from './shapes.js';
+import { finite, point32, pointsInFrame, rosHeader } from './shapes.js';
 
 export const ROS_POINT_CLOUD_TYPE = 'sensor_msgs/msg/PointCloud2';
 
@@ -42,18 +42,15 @@ const FIELD_TYPES = {
   8: ['getFloat64', 8],
 } as const;
 
+/** Legacy sensor_msgs/PointCloud for consumers that subscribe to Point32 arrays. */
+export function toPointCloud(items: readonly TorRosGeometryItem[], frame: TorRosFrame) {
+  return { header: rosHeader(frame), points: pointsInFrame(items).map(point32), channels: [] };
+}
+
 /** Pack evaluated points in the message frame as an unorganized XYZ point cloud. */
 export function toPointCloud2(items: readonly TorRosGeometryItem[], frame: TorRosFrame) {
   const header = rosHeader(frame);
-  const points: RosPoint[] = [];
-
-  for (const { geometry, pose } of placedGeometry(items)) {
-    if (geometry.kind === 'group') continue;
-    if (geometry.kind !== 'point') throw new Error('PointCloud2 accepts only Points.');
-    points.push(rosPointInFrame(geometry.position, pose));
-  }
-
-  if (points.length === 0) throw new Error('Select Points to publish as PointCloud2.');
+  const points = pointsInFrame(items);
   const pointStep = XYZ.length * FLOAT32_BYTES;
   const rowStep = points.length * pointStep;
   if (rowStep > 0xffffffff) throw new Error('PointCloud2 exceeds the maximum row size.');

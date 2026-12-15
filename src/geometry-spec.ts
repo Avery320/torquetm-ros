@@ -42,6 +42,13 @@ export type TorRosPrimitive = { readonly kind: 'primitive' } & (
     /** Existing tessellation in the centred primitive coordinates for RViz. */
     readonly mesh?: TorRosMesh;
   }
+  | {
+    readonly shape: 'prism';
+    readonly height: number;
+    /** Polygon in the local XY plane, centered on the shape's XY bounds. */
+    readonly base: readonly TorRosPoint[];
+    readonly mesh?: TorRosMesh;
+  }
 );
 
 export type TorRosGeometry =

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  toMarker, toMarkerArray, toMesh, toPlane, toPointStamped, toPolygonStamped, toPoseStamped, toSolidPrimitive,
+  planePosesInFrame, toGoals, toMarker, toMarkerArray, toMesh, toOccupancyGrid, toPath, toPlane,
+  toPointStamped, toPolygonInstanceStamped, toPolygonStamped, toPose2D, toPoseStamped, toPoseWithCovariance,
+  toSolidPrimitive, toTransformStamped, toVector3,
 } from '../dist/index.js';
 
 const frame = { frameId: 'map', stamp: { sec: 5, nanosec: 20 } };
@@ -62,4 +64,35 @@ test('reports invalid planes, contours, meshes and duplicate marker identities',
   assert.throws(() => toMesh({ ...mesh, indices: [0, 0, 1] }), /degenerate/);
   const item = { id: 'repeated', geometry: plane };
   assert.throws(() => toMarkerArray([item, item], frame, options), /Duplicate marker identity/);
+});
+
+test('keeps vector rotation, identified contours, path order and grid cells in their ROS fields', () => {
+  const placement = { position: [10, 0, 0], orientation: [0, 0, 1, 0] };
+  assert.deepEqual(toVector3([2, 0, 0], placement), { x: -2, y: 0, z: 0 });
+  assert.deepEqual(toMesh(mesh, placement).vertices[1], { x: 9, y: 0, z: 0 });
+  const stamped = toPolygonInstanceStamped(contour, frame, 12, placement);
+  assert.equal(stamped.polygon.id, 12);
+  assert.deepEqual(stamped.polygon.polygon.points[1], { x: 8, y: 0, z: 3 });
+  assert.throws(() => toPolygonInstanceStamped(contour, frame, 0.5), /safe integer/);
+
+  const poses = planePosesInFrame([
+    { id: 'a', geometry: plane },
+    { id: 'b', geometry: plane, pose: placement },
+  ]);
+  assert.deepEqual(toPath(poses, frame).poses.map(({ pose }) => pose.position.x), [1, 9]);
+  assert.equal(toGoals(poses, frame).goals[1].header.frame_id, 'map');
+  assert.throws(() => toPose2D(plane), /reference XY plane/);
+  assert.throws(() => toPoseWithCovariance(plane, [0]), /36 covariance values/);
+  assert.throws(() => toTransformStamped(plane, frame, 'map'), /distinct Child Frame/);
+
+  const grid = { loadTime: frame.stamp, resolution: 0.25, width: 2, height: 1, origin: poses[0] };
+  assert.deepEqual(toOccupancyGrid(grid, [-1, 100], frame).data, [-1, 100]);
+  assert.throws(() => toOccupancyGrid(grid, [0], frame), /grid dimensions/);
+  assert.throws(() => toOccupancyGrid(grid, [0, 128], frame), /int8/);
+  assert.deepEqual(toSolidPrimitive({
+    kind: 'primitive', shape: 'prism', height: 2, base: [[-1, -1, 0], [0, 1, 0], [1, -1, 0]],
+  }), {
+    type: 5, dimensions: [2],
+    polygon: { points: [{ x: 1, y: -1, z: 0 }, { x: 0, y: 1, z: 0 }, { x: -1, y: -1, z: 0 }] },
+  });
 });

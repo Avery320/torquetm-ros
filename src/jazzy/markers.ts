@@ -87,8 +87,8 @@ function meshMarker(mesh: TorRosMesh): MarkerGeometry {
 }
 
 function primitiveMarker(primitive: TorRosPrimitive): MarkerGeometry {
-  if (primitive.shape === 'cone') {
-    if (!primitive.mesh) throw new Error('A cone needs its existing mesh for RViz.');
+  if (primitive.shape === 'cone' || primitive.shape === 'prism') {
+    if (!primitive.mesh) throw new Error(`A ${primitive.shape} needs its existing mesh for RViz.`);
     return meshMarker(primitive.mesh);
   }
   const { dimensions } = toSolidPrimitive(primitive);
