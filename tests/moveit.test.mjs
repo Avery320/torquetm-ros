@@ -9,7 +9,9 @@ const fixture = {
   pose: at(0, 2, 3),
   geometry: { kind: 'group', members: [
     { id: 'box', pose: at(1, 0, 0), geometry: { kind: 'primitive', shape: 'box', size: [2, 4, 6] } },
-    { id: 'plate', pose: at(0, 3, 0), geometry: { kind: 'mesh', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0] } },
+    { id: 'nested', pose: at(0, 1, 0), geometry: { kind: 'group', members: [
+      { id: 'plate', pose: at(0, 2, 0), geometry: { kind: 'mesh', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0] } },
+    ] } },
   ] },
 };
 

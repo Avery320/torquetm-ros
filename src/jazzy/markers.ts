@@ -10,6 +10,7 @@ import type {
 import {
   composePoses,
   finite,
+  placedGeometry,
   planePose,
   polylinePoints,
   positive,
@@ -153,24 +154,18 @@ export function toMarkerArray(
   const markers: RosMarker[] = [];
   const identities = new Set<string>();
 
-  function append(item: TorRosGeometryItem, path: readonly string[], parent?: TorRosPose): void {
-    if (!item.id.trim()) throw new Error('Marker items require stable IDs.');
-    const nextPath = [...path, item.id];
-    const pose = composePoses(parent, item.pose);
-    const geometry = item.geometry;
-    if (geometry.kind === 'group') {
-      for (const child of geometry.members) append(child, nextPath, pose);
-      return;
-    }
+  for (const { id, geometry, pose, path } of placedGeometry(items)) {
+    if (!id.trim()) throw new Error('Marker items require stable IDs.');
+    if (geometry.kind === 'group') continue;
     // RViz keys markers by namespace and ID. Escape each path segment so it uniquely identifies a leaf.
-    const ns = nextPath.map(encodeURIComponent).join('/');
-    if (identities.has(ns)) throw new Error(`Duplicate marker identity ${item.id}.`);
+    const ns = [options.namespace, ...path].map(encodeURIComponent).join('/');
+    if (identities.has(ns)) throw new Error(`Duplicate marker identity ${id}.`);
     identities.add(ns);
     let data: MarkerGeometry;
     try {
       data = markerGeometry(geometry, pointSize, lineWidth, planeAxisLength);
     } catch (error) {
-      throw new Error(`${nextPath.slice(1).join(' / ')}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      throw new Error(`${path.join(' / ')}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     markers.push({
       ...NO_MARKER_ASSETS,
@@ -182,7 +177,6 @@ export function toMarkerArray(
     });
   }
 
-  for (const item of items) append(item, [options.namespace]);
   if (!markers.length) throw new Error('No geometry to publish.');
   return { markers };
 }

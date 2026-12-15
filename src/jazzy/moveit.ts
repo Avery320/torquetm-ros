@@ -1,22 +1,19 @@
-import type { TorRosFrame, TorRosGeometry, TorRosGeometryItem, TorRosPose } from '../geometry-spec.js';
-import { composePoses, rosHeader, rosPose, toMesh, toPlane, toSolidPrimitive, type RosMesh, type RosPose } from './shapes.js';
+import type { TorRosFrame, TorRosGeometryItem, TorRosPose } from '../geometry-spec.js';
+import { placedGeometry, rosHeader, rosPose, toMesh, toPlane, toSolidPrimitive, type RosMesh, type RosPose } from './shapes.js';
 
 export const ROS_APPLY_PLANNING_SCENE_TYPE = 'moveit_msgs/srv/ApplyPlanningScene';
 
-interface CollisionShapes {
-  primitives: ReturnType<typeof toSolidPrimitive>[];
-  primitive_poses: RosPose[];
-  meshes: RosMesh[];
-  mesh_poses: RosPose[];
-  planes: ReturnType<typeof toPlane>[];
-  plane_poses: RosPose[];
-}
-
-export interface RosCollisionObject extends Readonly<CollisionShapes> {
+export interface RosCollisionObject {
   readonly header: ReturnType<typeof rosHeader>;
   readonly pose: RosPose;
   readonly id: string;
   readonly type: { readonly key: string; readonly db: string };
+  readonly primitives: ReturnType<typeof toSolidPrimitive>[];
+  readonly primitive_poses: RosPose[];
+  readonly meshes: RosMesh[];
+  readonly mesh_poses: RosPose[];
+  readonly planes: ReturnType<typeof toPlane>[];
+  readonly plane_poses: RosPose[];
   readonly subframe_names: readonly string[];
   readonly subframe_poses: readonly RosPose[];
   readonly operation: 0 | 1;
@@ -37,15 +34,20 @@ export interface TorRosSceneChanges {
   readonly remove?: readonly string[];
 }
 
-function emptyShapes(): CollisionShapes {
-  return { primitives: [], primitive_poses: [], meshes: [], mesh_poses: [], planes: [], plane_poses: [] };
-}
-
-function objectIdentity(id: string): string {
-  const identity = id.trim();
+function collisionObject(
+  id: string,
+  operation: RosCollisionObject['operation'],
+  header = { frame_id: '', stamp: { sec: 0, nanosec: 0 } },
+  pose?: TorRosPose,
+): RosCollisionObject {
   // An empty REMOVE ID tells MoveIt to clear the world.
+  const identity = id.trim();
   if (!identity) throw new Error('A collision object ID is required.');
-  return identity;
+  return {
+    id: identity, operation, header, pose: rosPose(pose),
+    primitives: [], primitive_poses: [], meshes: [], mesh_poses: [], planes: [], plane_poses: [],
+    type: { key: '', db: '' }, subframe_names: [], subframe_poses: [],
+  };
 }
 
 export function toCollisionObject(
@@ -53,40 +55,36 @@ export function toCollisionObject(
   frame: TorRosFrame,
   allowInfinitePlanes = false,
 ): RosCollisionObject {
-  const shapes = emptyShapes();
-  function append(geometry: TorRosGeometry, local?: TorRosPose): void {
+  const object = collisionObject(item.id, 0, rosHeader(frame), item.pose);
+  // Keep the root pose on the object and place each shape relative to that root.
+  const members = item.geometry.kind === 'group' ? item.geometry.members : [{ id: item.id, geometry: item.geometry }];
+  for (const { geometry, pose } of placedGeometry(members)) {
     switch (geometry.kind) {
       case 'group':
-        for (const member of geometry.members) append(member.geometry, composePoses(local, member.pose));
-        return;
+        break;
       case 'primitive':
-        shapes.primitives.push(toSolidPrimitive(geometry));
-        shapes.primitive_poses.push(rosPose(local));
-        return;
+        object.primitives.push(toSolidPrimitive(geometry));
+        object.primitive_poses.push(rosPose(pose));
+        break;
       case 'mesh':
-        shapes.meshes.push(toMesh(geometry));
-        shapes.mesh_poses.push(rosPose(local));
-        return;
+        object.meshes.push(toMesh(geometry));
+        object.mesh_poses.push(rosPose(pose));
+        break;
       case 'plane':
         if (!allowInfinitePlanes) throw new Error('Infinite collision planes require an explicit option.');
-        shapes.planes.push(toPlane(geometry));
-        shapes.plane_poses.push(rosPose(local));
-        return;
+        object.planes.push(toPlane(geometry));
+        object.plane_poses.push(rosPose(pose));
+        break;
       case 'point':
       case 'polyline':
         throw new Error('Points and curves require an explicit collision shape.');
     }
   }
 
-  // Keep the root pose relative to the ROS frame and the shape poses relative to the object.
-  append(item.geometry);
-  if (!shapes.primitives.length && !shapes.meshes.length && !shapes.planes.length) {
+  if (!object.primitives.length && !object.meshes.length && !object.planes.length) {
     throw new Error('A collision object needs at least one shape.');
   }
-  return {
-    ...shapes, id: objectIdentity(item.id), header: rosHeader(frame), pose: rosPose(item.pose),
-    type: { key: '', db: '' }, subframe_names: [], subframe_poses: [], operation: 0,
-  };
+  return object;
 }
 
 /** Construct a world-only diff. The caller selects the service and sends the request. */
@@ -97,12 +95,7 @@ export function toPlanningSceneDiff({ add, remove = [] }: TorRosSceneChanges): R
       throw new Error(`${item.id}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
   }) ?? [];
-  for (const id of remove) {
-    collision_objects.push({
-      ...emptyShapes(), id: objectIdentity(id), header: { frame_id: '', stamp: { sec: 0, nanosec: 0 } },
-      pose: rosPose(), type: { key: '', db: '' }, subframe_names: [], subframe_poses: [], operation: 1,
-    });
-  }
+  for (const id of remove) collision_objects.push(collisionObject(id, 1));
   if (!collision_objects.length) throw new Error('No collision object changes.');
   if (new Set(collision_objects.map(({ id }) => id)).size !== collision_objects.length) {
     throw new Error('A scene update must use each collision object ID once.');

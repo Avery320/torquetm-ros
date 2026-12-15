@@ -1,6 +1,7 @@
-import { Plane, Quaternion, Vector3, Matrix4 } from 'three';
+import { Matrix4, Plane, Quaternion, Triangle, Vector3 } from 'three';
 import type {
   TorRosFrame,
+  TorRosGeometryItem,
   TorRosMesh,
   TorRosPlane,
   TorRosPoint,
@@ -78,6 +79,20 @@ export function composePoses(parent?: TorRosPose, child?: TorRosPose): TorRosPos
   };
 }
 
+/** Visit the geometry with each pose relative to the root's parent. */
+export function* placedGeometry(
+  items: readonly TorRosGeometryItem[],
+  parent?: TorRosPose,
+  path: readonly string[] = [],
+): Generator<TorRosGeometryItem & { readonly path: readonly string[] }> {
+  for (const { id, geometry, pose } of items) {
+    const placement = composePoses(parent, pose);
+    const itemPath = [...path, id];
+    yield { id, geometry, pose: placement, path: itemPath };
+    if (geometry.kind === 'group') yield* placedGeometry(geometry.members, placement, itemPath);
+  }
+}
+
 export function planePose(plane: TorRosPlane): TorRosPose {
   // Use the normal as local Z and rebuild the other axes as a right-handed basis.
   const normal = new Vector3(...plane.normal).normalize();
@@ -113,15 +128,15 @@ export function toPolygonStamped(contour: TorRosPolyline, frame: TorRosFrame, po
   if (!contour.closed) throw new Error('PolygonStamped requires a closed planar contour.');
   const points = polylinePoints(contour);
   // Measure planarity relative to the contour origin and extent.
-  const origin = new Vector3(...contour.points[0]!);
-  const offsets = contour.points.slice(1).map((point) => new Vector3(...point).sub(origin));
+  const [origin, ...offsets] = points.map(({ x, y, z }) => new Vector3(x, y, z));
+  offsets.forEach((offset) => offset.sub(origin!));
   const size = offsets.reduce((largest, offset) => Math.max(largest, offset.length()), 1);
   const direction = offsets.find((offset) => offset.lengthSq() > 0);
   const normal = new Vector3();
   if (!direction || !offsets.some((offset) => normal.crossVectors(direction, offset).lengthSq() > 0)) {
     throw new Error('PolygonStamped requires non-collinear points.');
   }
-  const plane = new Plane().setFromNormalAndCoplanarPoint(normal.normalize(), new Vector3());
+  const plane = new Plane(normal.normalize(), 0);
   if (offsets.some((offset) => Math.abs(plane.distanceToPoint(offset)) > size * 1e-9)) {
     throw new Error('PolygonStamped requires a planar contour.');
   }
@@ -164,9 +179,7 @@ export function toMesh({ positions, indices }: TorRosMesh): RosMesh {
     return rosPoint([positions[offset]!, positions[offset + 1]!, positions[offset + 2]!]);
   });
   const triangles: RosMesh['triangles'][number][] = [];
-  const first = new Vector3();
-  const second = new Vector3();
-  const third = new Vector3();
+  const triangle = new Triangle();
   for (let offset = 0; offset < indexCount; offset += 3) {
     const a = indices ? indices[offset]! : offset;
     const b = indices ? indices[offset + 1]! : offset + 1;
@@ -174,15 +187,11 @@ export function toMesh({ positions, indices }: TorRosMesh): RosMesh {
     if (![a, b, c].every((index) => Number.isInteger(index) && index >= 0 && index < vertexCount && index <= 0xffffffff)) {
       throw new Error('Mesh triangle index is out of range.');
     }
-    const va = vertices[a]!;
-    const vb = vertices[b]!;
-    const vc = vertices[c]!;
-    first.set(va.x, va.y, va.z);
-    second.set(vb.x, vb.y, vb.z).sub(first);
-    third.set(vc.x, vc.y, vc.z).sub(first);
-    // The cross product length is twice the triangle area.
-    const areaSquared = second.cross(third).lengthSq();
-    if (!Number.isFinite(areaSquared) || areaSquared === 0) throw new Error('Mesh contains a degenerate triangle.');
+    triangle.a.fromArray(positions, a * 3);
+    triangle.b.fromArray(positions, b * 3);
+    triangle.c.fromArray(positions, c * 3);
+    const area = triangle.getArea();
+    if (!Number.isFinite(area) || area === 0) throw new Error('Mesh contains a degenerate triangle.');
     triangles.push({ vertex_indices: [a, b, c] });
   }
   return { vertices, triangles };
