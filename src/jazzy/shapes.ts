@@ -1,4 +1,4 @@
-import { Matrix4, Plane, Quaternion, ShapeUtils, Triangle, Vector2, Vector3 } from 'three';
+import { Matrix4, Plane, Quaternion, Triangle, Vector3 } from 'three';
 import type {
   TorRosFrame,
   TorRosGeometryItem,
@@ -28,7 +28,7 @@ export interface RosMesh {
 }
 
 const IDENTITY_POSE: TorRosPose = { position: [0, 0, 0], orientation: [0, 0, 0, 1] };
-const ROS_PRIMITIVES = { box: 1, sphere: 2, cylinder: 3, cone: 4, prism: 5 } as const;
+export const ROS_SOLID_PRIMITIVE_TYPES = { box: 1, sphere: 2, cylinder: 3, cone: 4 } as const;
 
 export function finite(value: number, label: string): number {
   if (!Number.isFinite(value)) throw new Error(`${label} must be finite.`);
@@ -40,21 +40,18 @@ export function positive(value: number, label: string): number {
   return value;
 }
 
-export function rosTime(stamp: TorRosFrame['stamp']): TorRosFrame['stamp'] {
+export function rosHeader({ frameId, stamp }: TorRosFrame) {
+  const frame_id = frameId.trim();
+  if (!frame_id) throw new Error('A ROS reference frame is required.');
   if (!Number.isInteger(stamp.sec) || stamp.sec < -2147483648 || stamp.sec > 2147483647
     || !Number.isInteger(stamp.nanosec) || stamp.nanosec < 0 || stamp.nanosec >= 1_000_000_000) {
     throw new Error('Invalid ROS timestamp.');
   }
-  return { ...stamp };
+  return { frame_id, stamp: { ...stamp } };
 }
 
-export function rosHeader({ frameId, stamp }: TorRosFrame) {
-  const frame_id = frameId.trim();
-  if (!frame_id) throw new Error('A ROS reference frame is required.');
-  return { frame_id, stamp: rosTime(stamp) };
-}
-
-export function rosPoint([x, y, z]: TorRosPoint): RosPoint {
+export function toPoint(point: TorRosPoint, pose?: TorRosPose): RosPoint {
+  const [x, y, z] = pose ? new Vector3(...point).applyMatrix4(pointMatrix(pose)).toArray() : point;
   return { x: finite(x, 'X'), y: finite(y, 'Y'), z: finite(z, 'Z') };
 }
 
@@ -65,13 +62,9 @@ function quaternion(value: TorRosRotation): Quaternion {
   return rotation.normalize();
 }
 
-export function toQuaternion(rotation: TorRosRotation): RosPose['orientation'] {
-  const { x, y, z, w } = quaternion(rotation);
-  return { x, y, z, w };
-}
-
 export function rosPose(pose: TorRosPose = IDENTITY_POSE): RosPose {
-  return { position: rosPoint(pose.position), orientation: toQuaternion(pose.orientation) };
+  const { x, y, z, w } = quaternion(pose.orientation);
+  return { position: toPoint(pose.position), orientation: { x, y, z, w } };
 }
 
 /** Compose the child-to-parent pose with the parent's placement in the reference frame. */
@@ -101,30 +94,21 @@ export function* placedGeometry(
   }
 }
 
-export function planePose(plane: TorRosPlane): TorRosPose {
+export function planePoseInFrame(plane: TorRosPlane, placement?: TorRosPose): TorRosPose {
   // Use the normal as local Z and rebuild the other axes as a right-handed basis.
   const normal = new Vector3(...plane.normal).normalize();
   const y = new Vector3().crossVectors(normal, new Vector3(...plane.direction)).normalize();
   if (!Number.isFinite(y.lengthSq()) || y.lengthSq() === 0) throw new Error('Invalid plane axes.');
   const x = new Vector3().crossVectors(y, normal);
   const rotation = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, normal));
-  return {
+  return composePoses(placement, {
     position: plane.origin,
     orientation: [rotation.x, rotation.y, rotation.z, rotation.w],
-  };
-}
-
-export function toPoint(point: TorRosPoint, pose?: TorRosPose): RosPoint {
-  const position = composePoses(pose, { position: point, orientation: IDENTITY_POSE.orientation })!.position;
-  return rosPoint(position);
+  })!;
 }
 
 export function point32({ x, y, z }: RosPoint): RosPoint {
-  return rosPoint([Math.fround(x), Math.fround(y), Math.fround(z)]);
-}
-
-export function toPoint32(point: TorRosPoint, pose?: TorRosPose): RosPoint {
-  return point32(toPoint(point, pose));
+  return toPoint([Math.fround(x), Math.fround(y), Math.fround(z)]);
 }
 
 export function toPointStamped(point: TorRosPoint, frame: TorRosFrame, pose?: TorRosPose) {
@@ -142,24 +126,8 @@ export function pointsInFrame(items: readonly TorRosGeometryItem[]): RosPoint[] 
   return points;
 }
 
-export function toVector3(vector: TorRosPoint, pose?: TorRosPose): RosPoint {
-  const result = new Vector3(...vector);
-  if (pose) result.applyQuaternion(quaternion(pose.orientation));
-  return rosPoint(result.toArray());
-}
-
-export function toVector3Stamped(vector: TorRosPoint, frame: TorRosFrame, pose?: TorRosPose) {
-  return { header: rosHeader(frame), vector: toVector3(vector, pose) };
-}
-
-export function lineVector({ points, closed }: TorRosPolyline): TorRosPoint {
-  const [start, end] = points;
-  if (closed || points.length !== 2 || !start || !end) throw new Error('Select one straight line segment.');
-  return new Vector3(...end).sub(new Vector3(...start)).toArray();
-}
-
 export function polylinePoints({ points, closed }: TorRosPolyline): RosPoint[] {
-  const result = points.map(rosPoint);
+  const result = points.map((point) => toPoint(point));
   const first = result[0];
   const last = result.at(-1);
   if (closed && first && last && first.x === last.x && first.y === last.y && first.z === last.z) result.pop();
@@ -171,7 +139,7 @@ function pointMatrix(pose: TorRosPose): Matrix4 {
   return new Matrix4().makeRotationFromQuaternion(quaternion(pose.orientation)).setPosition(...pose.position);
 }
 
-export function toPolygon(contour: TorRosPolyline, pose?: TorRosPose) {
+export function toPolygonStamped(contour: TorRosPolyline, frame: TorRosFrame, pose?: TorRosPose) {
   if (!contour.closed) throw new Error('Polygon requires a closed planar contour.');
   const points = polylinePoints(contour);
   // Measure planarity relative to the contour origin and extent.
@@ -189,26 +157,16 @@ export function toPolygon(contour: TorRosPolyline, pose?: TorRosPose) {
   }
   const matrix = pose ? pointMatrix(pose) : null;
   const point = new Vector3();
-  return { points: points.map((value) => matrix
-    ? point32(point.set(value.x, value.y, value.z).applyMatrix4(matrix))
-    : point32(value)) };
-}
-
-export function toPolygonStamped(contour: TorRosPolyline, frame: TorRosFrame, pose?: TorRosPose) {
-  return { header: rosHeader(frame), polygon: toPolygon(contour, pose) };
-}
-
-export function toPolygonInstance(contour: TorRosPolyline, id: number, pose?: TorRosPose) {
-  if (!Number.isSafeInteger(id)) throw new Error('Polygon Instance ID must be a safe integer.');
-  return { polygon: toPolygon(contour, pose), id };
-}
-
-export function toPolygonInstanceStamped(contour: TorRosPolyline, frame: TorRosFrame, id: number, pose?: TorRosPose) {
-  return { header: rosHeader(frame), polygon: toPolygonInstance(contour, id, pose) };
+  return {
+    header: rosHeader(frame),
+    polygon: { points: points.map((value) => matrix
+      ? point32(point.set(value.x, value.y, value.z).applyMatrix4(matrix))
+      : point32(value)) },
+  };
 }
 
 export function toPlane(plane: TorRosPlane, pose?: TorRosPose): { coef: [number, number, number, number] } {
-  const placement = composePoses(pose, planePose(plane))!;
+  const placement = planePoseInFrame(plane, pose);
   const normal = new Vector3(0, 0, 1).applyQuaternion(quaternion(placement.orientation));
   const origin = new Vector3(...placement.position);
   // The origin lies on the plane, so d = −normal · origin in ax + by + cz + d = 0.
@@ -216,33 +174,22 @@ export function toPlane(plane: TorRosPlane, pose?: TorRosPose): { coef: [number,
 }
 
 export function toSolidPrimitive(primitive: TorRosPrimitive) {
-  const type = ROS_PRIMITIVES[primitive.shape];
+  const type = ROS_SOLID_PRIMITIVE_TYPES[primitive.shape];
   if (primitive.shape === 'box') return { type, dimensions: primitive.size.map((v) => positive(v, 'Box size')), polygon: { points: [] } };
-  if (primitive.shape === 'prism') {
-    if (primitive.base.some((point) => point[2] !== 0)) throw new Error('A prism base must be in its local XY plane.');
-    const polygon = toPolygon({ kind: 'polyline', points: primitive.base, closed: true });
-    const area = ShapeUtils.area(polygon.points.map(({ x, y }) => new Vector2(x, y)));
-    if (!area) throw new Error('A prism needs a nonzero base area.');
-    if (area < 0) polygon.points.reverse();
-    return { type, dimensions: [positive(primitive.height, 'Height')], polygon };
-  }
   const radius = positive(primitive.radius, 'Radius');
   // Jazzy stores cylinder and cone dimensions in height, radius order.
   const dimensions = primitive.shape === 'sphere' ? [radius] : [positive(primitive.height, 'Height'), radius];
   return { type, dimensions, polygon: { points: [] } };
 }
 
-export function toMesh({ positions, indices }: TorRosMesh, pose?: TorRosPose): RosMesh {
+export function toMesh({ positions, indices }: TorRosMesh): RosMesh {
   if (positions.length < 9 || positions.length % 3 !== 0) throw new Error('Mesh positions must contain complete vertices.');
   const vertexCount = positions.length / 3;
   const indexCount = indices?.length ?? vertexCount;
   if (indexCount < 3 || indexCount % 3 !== 0) throw new Error('Mesh must contain complete triangles.');
-  const matrix = pose ? pointMatrix(pose) : null;
-  const position = new Vector3();
   const vertices = Array.from({ length: vertexCount }, (_, index) => {
-    position.fromArray(positions, index * 3);
-    if (matrix) position.applyMatrix4(matrix);
-    return rosPoint(position.toArray());
+    const offset = index * 3;
+    return toPoint([positions[offset]!, positions[offset + 1]!, positions[offset + 2]!]);
   });
   const triangles: RosMesh['triangles'][number][] = [];
   const triangle = new Triangle();

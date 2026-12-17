@@ -1,5 +1,5 @@
 import type { TorRosFrame, TorRosGeometryItem } from '../geometry-spec.js';
-import { finite, point32, pointsInFrame, rosHeader } from './shapes.js';
+import { point32, pointsInFrame, rosHeader } from './shapes.js';
 
 export const ROS_POINT_CLOUD_TYPE = 'sensor_msgs/msg/PointCloud2';
 
@@ -42,11 +42,6 @@ const FIELD_TYPES = {
   8: ['getFloat64', 8],
 } as const;
 
-/** Legacy sensor_msgs/PointCloud for consumers that subscribe to Point32 arrays. */
-export function toPointCloud(items: readonly TorRosGeometryItem[], frame: TorRosFrame) {
-  return { header: rosHeader(frame), points: pointsInFrame(items).map(point32), channels: [] };
-}
-
 /** Pack evaluated points in the message frame as an unorganized XYZ point cloud. */
 export function toPointCloud2(items: readonly TorRosGeometryItem[], frame: TorRosFrame) {
   const header = rosHeader(frame);
@@ -58,8 +53,9 @@ export function toPointCloud2(items: readonly TorRosGeometryItem[], frame: TorRo
   const view = new DataView(bytes.buffer);
   const fields = XYZ.map((name, axis) => ({ name, offset: axis * FLOAT32_BYTES, datatype: FLOAT32, count: 1 }));
   for (const [index, point] of points.entries()) {
+    const coordinates = point32(point);
     for (const { name, offset } of fields) {
-      view.setFloat32(index * pointStep + offset, finite(Math.fround(point[name]), `PointCloud2 ${name}`), true);
+      view.setFloat32(index * pointStep + offset, coordinates[name], true);
     }
   }
   return {

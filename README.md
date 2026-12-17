@@ -18,9 +18,8 @@ Torquetum Geometry → 公開幾何規格 → Jazzy 訊息 → 呼叫端的 publ
 | 位置 | 責任 |
 | --- | --- |
 | [src/geometry-spec.ts](src/geometry-spec.ts) | 公開幾何契約的入口 |
-| [src/jazzy/shapes.ts](src/jazzy/shapes.ts) | 點、向量、多邊形、平面、圖元與網格的訊息組裝 |
-| [src/jazzy/poses.ts](src/jazzy/poses.ts) | 姿態、協方差、四元數、變換及 TF 訊息 |
-| [src/jazzy/navigation.ts](src/jazzy/navigation.ts) | 路徑、導航目標、格子及地圖訊息 |
+| [src/jazzy/shapes.ts](src/jazzy/shapes.ts) | 點、多邊形、平面、圖元與網格的訊息組裝 |
+| [src/jazzy/poses.ts](src/jazzy/poses.ts) | 姿態、姿態序列、路徑及 TF 訊息 |
 | [src/jazzy/markers.ts](src/jazzy/markers.ts) | RViz 的 `Marker` 與 `MarkerArray` 組裝 |
 | [src/jazzy/moveit.ts](src/jazzy/moveit.ts) | `CollisionObject` 與 MoveIt 世界場景差量 |
 | [src/jazzy/point-cloud.ts](src/jazzy/point-cloud.ts) | `PointCloud2` 的 XYZ 編碼與解碼 |
@@ -28,7 +27,7 @@ Torquetum Geometry → 公開幾何規格 → Jazzy 訊息 → 呼叫端的 publ
 
 ## 使用
 
-套件提供 ROS 2 Jazzy 的標準幾何、顯示、點雲與導航訊息轉換。`toMarker` 和 `toMarkerArray` 可將 Torquetum 的 11 種幾何轉為 RViz 顯示資料。個別訊息的輸入、欄位與發布對應見 [Jazzy 訊息對照表](docs/jazzy-message-map.md)。
+套件提供 ROS 2 Jazzy 的標準幾何、顯示、點雲、姿態、路徑與 TF 訊息轉換。`toMarker` 和 `toMarkerArray` 可將 Torquetum 的 11 種幾何轉為 RViz 顯示資料。Torquetum 的發布入口依幾何顯示、點雲、點位、姿態、路徑和座標系六類使用這些 API。個別訊息的輸入與欄位見 [Jazzy 訊息對照表](docs/jazzy-message-map.md)。
 
 ```ts
 import { ROS_MARKER_ARRAY_TYPE, toMarkerArray } from 'torquetm-ros';

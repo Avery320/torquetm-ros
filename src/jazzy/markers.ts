@@ -11,11 +11,11 @@ import {
   composePoses,
   finite,
   placedGeometry,
-  planePose,
+  planePoseInFrame,
   polylinePoints,
   positive,
   rosHeader,
-  rosPoint,
+  toPoint,
   rosPose,
   toMesh,
   toSolidPrimitive,
@@ -26,7 +26,21 @@ import {
 export const ROS_MARKER_TYPE = 'visualization_msgs/msg/Marker';
 export const ROS_MARKER_ARRAY_TYPE = 'visualization_msgs/msg/MarkerArray';
 
-const TYPE = { cube: 1, sphere: 2, cylinder: 3, lineStrip: 4, lineList: 5, points: 8, triangles: 11 } as const;
+export const ROS_MARKER_TYPES = {
+  ARROW: 0,
+  CUBE: 1,
+  SPHERE: 2,
+  CYLINDER: 3,
+  LINE_STRIP: 4,
+  LINE_LIST: 5,
+  CUBE_LIST: 6,
+  SPHERE_LIST: 7,
+  POINTS: 8,
+  TEXT_VIEW_FACING: 9,
+  MESH_RESOURCE: 10,
+  TRIANGLE_LIST: 11,
+  ARROW_STRIP: 12,
+} as const;
 const UNIT: TorRosPoint = [1, 1, 1];
 // Use Jazzy's empty asset fields in both Foxglove CDR and rosbridge JSON.
 const NO_MARKER_ASSETS = {
@@ -83,22 +97,22 @@ type MarkerGeometry = {
 function meshMarker(mesh: TorRosMesh): MarkerGeometry {
   // TRIANGLE_LIST consumes three explicit vertices per face in the source winding.
   const { vertices, triangles } = toMesh(mesh);
-  return { type: TYPE.triangles, scale: UNIT, points: triangles.flatMap(({ vertex_indices }) => vertex_indices.map((index) => vertices[index]!)) };
+  return { type: ROS_MARKER_TYPES.TRIANGLE_LIST, scale: UNIT, points: triangles.flatMap(({ vertex_indices }) => vertex_indices.map((index) => vertices[index]!)) };
 }
 
 function primitiveMarker(primitive: TorRosPrimitive): MarkerGeometry {
-  if (primitive.shape === 'cone' || primitive.shape === 'prism') {
-    if (!primitive.mesh) throw new Error(`A ${primitive.shape} needs its existing mesh for RViz.`);
+  if (primitive.shape === 'cone') {
+    if (!primitive.mesh) throw new Error('A cone needs its existing mesh for RViz.');
     return meshMarker(primitive.mesh);
   }
   const { dimensions } = toSolidPrimitive(primitive);
-  if (primitive.shape === 'box') return { type: TYPE.cube, scale: primitive.size };
+  if (primitive.shape === 'box') return { type: ROS_MARKER_TYPES.CUBE, scale: primitive.size };
   if (primitive.shape === 'sphere') {
     const diameter = dimensions[0]! * 2;
-    return { type: TYPE.sphere, scale: [diameter, diameter, diameter] };
+    return { type: ROS_MARKER_TYPES.SPHERE, scale: [diameter, diameter, diameter] };
   }
   const diameter = dimensions[1]! * 2;
-  return { type: TYPE.cylinder, scale: [diameter, diameter, dimensions[0]!] };
+  return { type: ROS_MARKER_TYPES.CYLINDER, scale: [diameter, diameter, dimensions[0]!] };
 }
 
 function markerGeometry(
@@ -110,23 +124,23 @@ function markerGeometry(
   const lineScale: TorRosPoint = [lineWidth, 1, 1];
   switch (geometry.kind) {
     case 'point':
-      return { type: TYPE.points, scale: [pointSize, pointSize, 1], points: [rosPoint(geometry.position)] };
+      return { type: ROS_MARKER_TYPES.POINTS, scale: [pointSize, pointSize, 1], points: [toPoint(geometry.position)] };
     case 'polyline': {
       const points = polylinePoints(geometry);
       if (geometry.closed) points.push(points[0]!);
-      return { type: points.length === 2 ? TYPE.lineList : TYPE.lineStrip, scale: lineScale, points };
+      return { type: points.length === 2 ? ROS_MARKER_TYPES.LINE_LIST : ROS_MARKER_TYPES.LINE_STRIP, scale: lineScale, points };
     }
     case 'plane': {
-      const origin = rosPoint([0, 0, 0]);
+      const origin = toPoint([0, 0, 0]);
       const length = planeAxisLength;
       const red = { r: 1, g: 0, b: 0, a: 1 };
       const green = { r: 0, g: 1, b: 0, a: 1 };
       const blue = { r: 0, g: 0, b: 1, a: 1 };
       return {
-        type: TYPE.lineList,
+        type: ROS_MARKER_TYPES.LINE_LIST,
         scale: lineScale,
-        pose: planePose(geometry),
-        points: [origin, rosPoint([length, 0, 0]), origin, rosPoint([0, length, 0]), origin, rosPoint([0, 0, length])],
+        pose: planePoseInFrame(geometry),
+        points: [origin, toPoint([length, 0, 0]), origin, toPoint([0, length, 0]), origin, toPoint([0, 0, length])],
         colors: [red, red, green, green, blue, blue],
       };
     }
@@ -171,7 +185,7 @@ export function toMarkerArray(
       ...NO_MARKER_ASSETS,
       header, ns, id: 0, type: data.type, action: 0,
       pose: rosPose(composePoses(pose, data.pose)),
-      scale: rosPoint(data.scale),
+      scale: toPoint(data.scale),
       color, points: data.points ?? [], colors: data.colors ?? [],
       lifetime: { sec: 0, nanosec: 0 }, frame_locked: false,
     });
