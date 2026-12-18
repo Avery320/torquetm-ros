@@ -73,6 +73,10 @@ export function toPoint(point: TorRosPoint, pose?: TorRosPose): RosPoint {
   return { x: finite(x, 'X'), y: finite(y, 'Y'), z: finite(z, 'Z') };
 }
 
+export function readPoint({ x, y, z }: RosPoint): TorRosPoint {
+  return [finite(x, 'X'), finite(y, 'Y'), finite(z, 'Z')];
+}
+
 function quaternion(value: TorRosRotation): Quaternion {
   const rotation = new Quaternion(...value);
   const length = rotation.length();
@@ -83,6 +87,11 @@ function quaternion(value: TorRosRotation): Quaternion {
 export function rosPose(pose: TorRosPose = IDENTITY_POSE): RosPose {
   const { x, y, z, w } = quaternion(pose.orientation);
   return { position: toPoint(pose.position), orientation: { x, y, z, w } };
+}
+
+export function readPose({ position, orientation }: RosPose): TorRosPose {
+  const { x, y, z, w } = quaternion([orientation.x, orientation.y, orientation.z, orientation.w]);
+  return { position: readPoint(position), orientation: [x, y, z, w] };
 }
 
 /** Compose the child-to-parent pose with the parent's placement in the reference frame. */
