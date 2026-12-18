@@ -1,10 +1,10 @@
 export type {
-  TorRosFrame, TorRosGeometry, TorRosGeometryItem, TorRosMesh, TorRosPlane,
+  TorRosCollisionGeometry, TorRosFrame, TorRosGeometry, TorRosGeometryItem, TorRosMesh, TorRosPlane,
   TorRosPoint, TorRosPolyline, TorRosPose, TorRosPrimitive, TorRosRotation,
 } from './geometry-spec.js';
 export {
-  ROS_SOLID_PRIMITIVE_TYPES, placedGeometry, toMesh, toPlane, toPointStamped, toPolygonStamped, toSolidPrimitive,
-  type RosMesh, type RosPoint, type RosPose,
+  ROS_SOLID_PRIMITIVE_TYPES, placedGeometry, readCollisionShape, toMesh, toPlane, toPointStamped, toPolygonStamped, toSolidPrimitive,
+  type RosCollisionShape, type RosMesh, type RosMeshInput, type RosPlane, type RosPoint, type RosPose, type RosSolidPrimitive,
 } from './jazzy/shapes.js';
 export {
   planePosesInFrame, toPath, toPoseArray, toPoseStamped, toTFMessage, toTransformStamped,

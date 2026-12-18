@@ -44,12 +44,15 @@ export type TorRosPrimitive = { readonly kind: 'primitive' } & (
   }
 );
 
-export type TorRosGeometry =
+export type TorRosCollisionGeometry = TorRosPrimitive | TorRosMesh | TorRosPlane;
+
+export type TorRosLeafGeometry =
   | { readonly kind: 'point'; readonly position: TorRosPoint }
   | TorRosPolyline
-  | TorRosPlane
-  | TorRosMesh
-  | TorRosPrimitive
+  | TorRosCollisionGeometry;
+
+export type TorRosGeometry =
+  | TorRosLeafGeometry
   | { readonly kind: 'group'; readonly members: readonly TorRosGeometryItem[] };
 
 export interface TorRosGeometryItem {

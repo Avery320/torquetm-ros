@@ -1,7 +1,9 @@
 import { Matrix4, Plane, Quaternion, Triangle, Vector3 } from 'three';
 import type {
+  TorRosCollisionGeometry,
   TorRosFrame,
   TorRosGeometryItem,
+  TorRosLeafGeometry,
   TorRosMesh,
   TorRosPlane,
   TorRosPoint,
@@ -22,10 +24,26 @@ export interface RosPose {
   readonly orientation: RosPoint & { readonly w: number };
 }
 
-export interface RosMesh {
-  readonly vertices: readonly RosPoint[];
+export interface RosMesh extends RosMeshInput {
   readonly triangles: readonly { readonly vertex_indices: readonly [number, number, number] }[];
 }
+
+export interface RosSolidPrimitive {
+  readonly type: number;
+  readonly dimensions: ArrayLike<number>;
+}
+
+export interface RosMeshInput {
+  readonly vertices: readonly RosPoint[];
+  readonly triangles: readonly { readonly vertex_indices: ArrayLike<number> }[];
+}
+
+export interface RosPlane { readonly coef: ArrayLike<number>; }
+
+export type RosCollisionShape =
+  | { readonly kind: 'primitive'; readonly value: RosSolidPrimitive }
+  | { readonly kind: 'mesh'; readonly value: RosMeshInput }
+  | { readonly kind: 'plane'; readonly value: RosPlane };
 
 const IDENTITY_POSE: TorRosPose = { position: [0, 0, 0], orientation: [0, 0, 0, 1] };
 export const ROS_SOLID_PRIMITIVE_TYPES = { box: 1, sphere: 2, cylinder: 3, cone: 4 } as const;
@@ -80,17 +98,17 @@ export function composePoses(parent?: TorRosPose, child?: TorRosPose): TorRosPos
   };
 }
 
-/** Visit the geometry with each pose relative to the root's parent. */
+/** Flatten groups once, preserving each leaf's identity and pose in the root frame. */
 export function* placedGeometry(
   items: readonly TorRosGeometryItem[],
   parent?: TorRosPose,
   path: readonly string[] = [],
-): Generator<TorRosGeometryItem & { readonly path: readonly string[] }> {
+): Generator<TorRosGeometryItem & { readonly geometry: TorRosLeafGeometry; readonly path: readonly string[] }> {
   for (const { id, geometry, pose } of items) {
     const placement = composePoses(parent, pose);
     const itemPath = [...path, id];
-    yield { id, geometry, pose: placement, path: itemPath };
     if (geometry.kind === 'group') yield* placedGeometry(geometry.members, placement, itemPath);
+    else yield { id, geometry, pose: placement, path: itemPath };
   }
 }
 
@@ -118,7 +136,6 @@ export function toPointStamped(point: TorRosPoint, frame: TorRosFrame, pose?: To
 export function pointsInFrame(items: readonly TorRosGeometryItem[]): RosPoint[] {
   const points: RosPoint[] = [];
   for (const { geometry, pose } of placedGeometry(items)) {
-    if (geometry.kind === 'group') continue;
     if (geometry.kind !== 'point') throw new Error('Select only Points.');
     points.push(toPoint(geometry.position, pose));
   }
@@ -182,6 +199,54 @@ export function toSolidPrimitive(primitive: TorRosPrimitive) {
   return { type, dimensions, polygon: { points: [] } };
 }
 
+function validMeshIndex(index: number, vertexCount: number): boolean {
+  return Number.isInteger(index) && index >= 0 && index < vertexCount && index <= 0xffffffff;
+}
+
+/** Decode standard collision shapes into the same geometry contract used for publishing. */
+export function readCollisionShape(shape: RosCollisionShape): TorRosCollisionGeometry {
+  if (shape.kind === 'primitive') {
+    const { type, dimensions } = shape.value;
+    const kind = (Object.keys(ROS_SOLID_PRIMITIVE_TYPES) as TorRosPrimitive['shape'][])
+      .find((name) => ROS_SOLID_PRIMITIVE_TYPES[name] === type);
+    if (!kind) throw new Error(`Unsupported SolidPrimitive type ${type}; supported: BOX, SPHERE, CYLINDER, CONE.`);
+    const count = kind === 'box' ? 3 : kind === 'sphere' ? 1 : 2;
+    if (dimensions.length !== count) throw new Error('Invalid SolidPrimitive dimensions.');
+    const [a, b, c] = Array.from(dimensions, (value) => positive(value, 'SolidPrimitive dimension'));
+    if (kind === 'box') return { kind: 'primitive', shape: kind, size: [a!, b!, c!] };
+    if (kind === 'sphere') return { kind: 'primitive', shape: kind, radius: a! };
+    return { kind: 'primitive', shape: kind, height: a!, radius: b! };
+  }
+  if (shape.kind === 'mesh') {
+    const { vertices, triangles } = shape.value;
+    if (!vertices.length || !triangles.length) throw new Error('Mesh requires vertices and triangles.');
+    const positions = new Float64Array(vertices.length * 3);
+    const indices = new Uint32Array(triangles.length * 3);
+    vertices.forEach(({ x, y, z }, index) => {
+      positions.set([x, y, z].map((value) => finite(value, 'Mesh vertex')), index * 3);
+    });
+    triangles.forEach(({ vertex_indices }, index) => {
+      const corners = Array.from(vertex_indices);
+      if (corners.length !== 3 || !corners.every((corner) => validMeshIndex(corner, vertices.length))) {
+        throw new Error('Mesh triangle has invalid vertex indices.');
+      }
+      indices.set(corners, index * 3);
+    });
+    return { kind: 'mesh', positions, indices };
+  }
+  const coefficients = Array.from(shape.value.coef);
+  if (coefficients.length !== 4 || !coefficients.every(Number.isFinite)
+    || !Math.hypot(coefficients[0]!, coefficients[1]!, coefficients[2]!)) {
+    throw new Error('Plane requires four finite coefficients and a non-zero normal.');
+  }
+  const plane = new Plane(new Vector3(coefficients[0], coefficients[1], coefficients[2]), coefficients[3]).normalize();
+  const origin = plane.coplanarPoint(new Vector3());
+  const direction = new Vector3(1, 0, 0).applyQuaternion(
+    new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), plane.normal),
+  );
+  return { kind: 'plane', origin: origin.toArray(), normal: plane.normal.toArray(), direction: direction.toArray() };
+}
+
 export function toMesh({ positions, indices }: TorRosMesh): RosMesh {
   if (positions.length < 9 || positions.length % 3 !== 0) throw new Error('Mesh positions must contain complete vertices.');
   const vertexCount = positions.length / 3;
@@ -197,7 +262,7 @@ export function toMesh({ positions, indices }: TorRosMesh): RosMesh {
     const a = indices ? indices[offset]! : offset;
     const b = indices ? indices[offset + 1]! : offset + 1;
     const c = indices ? indices[offset + 2]! : offset + 2;
-    if (![a, b, c].every((index) => Number.isInteger(index) && index >= 0 && index < vertexCount && index <= 0xffffffff)) {
+    if (![a, b, c].every((index) => validMeshIndex(index, vertexCount))) {
       throw new Error('Mesh triangle index is out of range.');
     }
     triangle.a.fromArray(positions, a * 3);

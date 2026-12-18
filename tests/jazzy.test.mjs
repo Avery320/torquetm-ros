@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  planePosesInFrame, toMarker, toMarkerArray, toMesh, toPath, toPlane,
+  planePosesInFrame, readCollisionShape, toMarker, toMarkerArray, toMesh, toPath, toPlane,
   toPointStamped, toPolygonStamped, toPoseArray, toPoseStamped,
   toSolidPrimitive, toTFMessage, toTransformStamped,
 } from '../dist/index.js';
@@ -28,10 +28,16 @@ test('converts public geometry into standard Jazzy message fields', () => {
     header,
     polygon: { points: [{ x: 0, y: 0, z: 3 }, { x: 2, y: 0, z: 3 }, { x: 2, y: 1, z: 3 }] },
   });
-  assert.deepEqual(toSolidPrimitive({ kind: 'primitive', shape: 'cone', radius: 2, height: 4 }), {
+  const cone = { kind: 'primitive', shape: 'cone', radius: 2, height: 4 };
+  const solid = toSolidPrimitive(cone);
+  assert.deepEqual(solid, {
     type: 4, dimensions: [4, 2], polygon: { points: [] },
   });
-  assert.deepEqual(toMesh(mesh).triangles, [{ vertex_indices: [0, 1, 2] }, { vertex_indices: [0, 2, 3] }]);
+  assert.deepEqual(readCollisionShape({ kind: 'primitive', value: solid }), cone);
+  const rosMesh = toMesh(mesh);
+  assert.deepEqual(rosMesh.triangles, [{ vertex_indices: [0, 1, 2] }, { vertex_indices: [0, 2, 3] }]);
+  assert.deepEqual(toMesh(readCollisionShape({ kind: 'mesh', value: rosMesh })), rosMesh);
+  assert.deepEqual(toPlane(readCollisionShape({ kind: 'plane', value: { coef: [0, 0, 2, -6] } })).coef, [0, 0, 1, -3]);
 });
 
 test('uses stable marker identities, composes group poses and expands triangle indices', () => {
@@ -62,6 +68,9 @@ test('reports invalid planes, contours, meshes and duplicate marker identities',
   assert.throws(() => toPolygonStamped({ ...contour, points: [...contour.points, [1, 2, 4]] }, frame), /planar/);
   assert.throws(() => toMesh({ ...mesh, indices: [0, 1, 7] }), /out of range/);
   assert.throws(() => toMesh({ ...mesh, indices: [0, 0, 1] }), /degenerate/);
+  assert.throws(() => readCollisionShape({ kind: 'mesh', value: {
+    ...toMesh(mesh), triangles: [{ vertex_indices: [0, 1, -1] }],
+  } }), /invalid vertex indices/);
   const item = { id: 'repeated', geometry: plane };
   assert.throws(() => toMarkerArray([item, item], frame, options), /Duplicate marker identity/);
 });

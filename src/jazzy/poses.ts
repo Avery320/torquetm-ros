@@ -4,7 +4,6 @@ import { composePoses, placedGeometry, planePoseInFrame, rosHeader, rosPose } fr
 export function planePosesInFrame(items: readonly TorRosGeometryItem[]): TorRosPose[] {
   const poses: TorRosPose[] = [];
   for (const { geometry, pose } of placedGeometry(items)) {
-    if (geometry.kind === 'group') continue;
     if (geometry.kind !== 'plane') throw new Error('Select only Planes.');
     poses.push(planePoseInFrame(geometry, pose));
   }

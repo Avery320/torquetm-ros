@@ -60,8 +60,6 @@ export function toCollisionObject(
   const members = item.geometry.kind === 'group' ? item.geometry.members : [{ id: item.id, geometry: item.geometry }];
   for (const { geometry, pose } of placedGeometry(members)) {
     switch (geometry.kind) {
-      case 'group':
-        break;
       case 'primitive':
         object.primitives.push(toSolidPrimitive(geometry));
         object.primitive_poses.push(rosPose(pose));

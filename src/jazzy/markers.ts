@@ -1,6 +1,6 @@
 import type {
   TorRosFrame,
-  TorRosGeometry,
+  TorRosLeafGeometry,
   TorRosGeometryItem,
   TorRosMesh,
   TorRosPoint,
@@ -85,7 +85,6 @@ export interface RosMarker extends Readonly<typeof NO_MARKER_ASSETS> {
 
 export interface RosMarkerArray { readonly markers: readonly RosMarker[] }
 
-type Leaf = Exclude<TorRosGeometry, { kind: 'group' }>;
 type MarkerGeometry = {
   readonly type: number;
   readonly scale: TorRosPoint;
@@ -116,7 +115,7 @@ function primitiveMarker(primitive: TorRosPrimitive): MarkerGeometry {
 }
 
 function markerGeometry(
-  geometry: Leaf,
+  geometry: TorRosLeafGeometry,
   pointSize: number,
   lineWidth: number,
   planeAxisLength: number,
@@ -169,8 +168,7 @@ export function toMarkerArray(
   const identities = new Set<string>();
 
   for (const { id, geometry, pose, path } of placedGeometry(items)) {
-    if (!id.trim()) throw new Error('Marker items require stable IDs.');
-    if (geometry.kind === 'group') continue;
+    if (path.some((segment) => !segment.trim())) throw new Error('Marker items require stable IDs.');
     // RViz keys markers by namespace and ID. Escape each path segment so it uniquely identifies a leaf.
     const ns = [options.namespace, ...path].map(encodeURIComponent).join('/');
     if (identities.has(ns)) throw new Error(`Duplicate marker identity ${id}.`);
