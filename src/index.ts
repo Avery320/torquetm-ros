@@ -10,7 +10,7 @@ export {
   planePosesInFrame, toPath, toPoseArray, toPoseStamped, toTFMessage, toTransformStamped,
 } from './jazzy/poses.js';
 export {
-  ROS_MARKER_ARRAY_TYPE, ROS_MARKER_TYPE, ROS_MARKER_TYPES, toMarker, toMarkerArray,
+  ROS_MARKER_ARRAY_TYPE, ROS_MARKER_TYPE, ROS_MARKER_TYPES, toMarker, toMarkerArray, toMarkerDelete,
   type RosColor, type RosMarker, type RosMarkerArray, type TorRosMarkerOptions,
 } from './jazzy/markers.js';
 export {

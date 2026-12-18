@@ -139,7 +139,6 @@ export function pointsInFrame(items: readonly TorRosGeometryItem[]): RosPoint[] 
     if (geometry.kind !== 'point') throw new Error('Select only Points.');
     points.push(toPoint(geometry.position, pose));
   }
-  if (!points.length) throw new Error('Select at least one Point.');
   return points;
 }
 

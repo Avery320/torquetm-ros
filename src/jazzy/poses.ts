@@ -20,7 +20,6 @@ export function toPoseStamped(plane: TorRosPlane, frame: TorRosFrame, placement?
 }
 
 export function toPoseArray(poses: readonly TorRosPose[], frame: TorRosFrame, placement?: TorRosPose) {
-  if (!poses.length) throw new Error('Select at least one pose.');
   return { header: rosHeader(frame), poses: poses.map((pose) => rosPose(composePoses(placement, pose))) };
 }
 

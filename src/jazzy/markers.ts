@@ -66,20 +66,21 @@ export interface TorRosMarkerOptions {
   readonly pointSize?: number;
   readonly lineWidth?: number;
   readonly planeAxisLength?: number;
+  readonly lifetime?: TorRosFrame['stamp'];
 }
 
 export interface RosMarker extends Readonly<typeof NO_MARKER_ASSETS> {
   readonly header: ReturnType<typeof rosHeader>;
   readonly ns: string;
   readonly id: number;
-  readonly action: 0;
+  readonly action: 0 | 2;
   readonly type: number;
   readonly pose: RosPose;
   readonly scale: RosPoint;
   readonly color: RosColor;
   readonly points: readonly RosPoint[];
   readonly colors: readonly RosColor[];
-  readonly lifetime: { readonly sec: 0; readonly nanosec: 0 };
+  readonly lifetime: TorRosFrame['stamp'];
   readonly frame_locked: boolean;
 }
 
@@ -164,6 +165,11 @@ export function toMarkerArray(
   const pointSize = positive(options.pointSize ?? 0.01, 'Point size');
   const lineWidth = positive(options.lineWidth ?? 0.002, 'Line width');
   const planeAxisLength = positive(options.planeAxisLength ?? 0.1, 'Plane axis length');
+  const lifetime = options.lifetime ?? { sec: 0, nanosec: 0 };
+  if (!Number.isInteger(lifetime.sec) || lifetime.sec < 0 || lifetime.sec > 0x7fffffff
+    || !Number.isInteger(lifetime.nanosec) || lifetime.nanosec < 0 || lifetime.nanosec >= 1_000_000_000) {
+    throw new Error('Invalid Marker lifetime.');
+  }
   const markers: RosMarker[] = [];
   const identities = new Set<string>();
 
@@ -185,7 +191,7 @@ export function toMarkerArray(
       pose: rosPose(composePoses(pose, data.pose)),
       scale: toPoint(data.scale),
       color, points: data.points ?? [], colors: data.colors ?? [],
-      lifetime: { sec: 0, nanosec: 0 }, frame_locked: false,
+      lifetime, frame_locked: false,
     });
   }
 
@@ -197,4 +203,9 @@ export function toMarker(item: TorRosGeometryItem, frame: TorRosFrame, options: 
   const { markers } = toMarkerArray([item], frame, options);
   if (markers.length !== 1) throw new Error('This geometry requires a MarkerArray.');
   return markers[0]!;
+}
+
+/** ROS Marker DELETE addresses one previously published namespace and ID. */
+export function toMarkerDelete(marker: RosMarker): RosMarker {
+  return { ...marker, action: 2, points: [], colors: [], lifetime: { sec: 0, nanosec: 0 } };
 }
