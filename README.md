@@ -42,13 +42,15 @@ const message = toMarkerArray(
 bridge.publishTopic('/visualization_marker_array', ROS_MARKER_ARRAY_TYPE, message);
 ```
 
-Marker 的名稱空間由發布來源與物件路徑組成。用同一組 `ns` 和 `id` 再次發布會更新原標記。這組轉換器產生 `ADD`，接收端會保留未更新的標記。發布端可用 `DELETE` 移除指定標記。時間戳為零時，tf2 會查找最新可用的變換。[ROS Marker](https://github.com/ros2/common_interfaces/blob/jazzy/visualization_msgs/msg/Marker.msg) · [tf2 查詢介面](https://github.com/ros2/geometry2/blob/jazzy/tf2/include/tf2/buffer_core.hpp)
+Marker 的名稱空間由發布來源與物件路徑組成。用同一組 `ns` 和 `id` 再次發布會更新原標記。`toMarkerDelete(marker)` 使用原標記身份組裝標準 `DELETE`。`lifetime` 可指定標記的存續時間，預設為零。時間戳為零時，tf2 會查找最新可用的變換。[ROS Marker](https://github.com/ros2/common_interfaces/blob/jazzy/visualization_msgs/msg/Marker.msg) · [tf2 查詢介面](https://github.com/ros2/geometry2/blob/jazzy/tf2/include/tf2/buffer_core.hpp)
 
 `toPlanningSceneDiff({ add, remove })` 組裝 MoveIt 的世界場景差量。以同一個 ID 加入可更新碰撞物件，移除需指定 ID。群組的局部位姿保留在各碰撞形狀上。呼叫端可將結果放入 `ApplyPlanningScene` 請求的 `scene` 欄位。[MoveIt 2.6.0](https://github.com/moveit/moveit_msgs/blob/2.6.0/srv/ApplyPlanningScene.srv)
 
 `readCollisionShape({ kind, value })` 驗證及解碼標準 SolidPrimitive、Mesh 或 Plane，還原為共用幾何規格，供 PlanningScene 顯示及 Bake 使用。
 
 `toPointCloud2(items, frame)` 將多個 Point 的位姿套到同一 Frame，打包為公尺制的 XYZ Float32 點雲。`readPointCloud2(message)` 依來源的欄位、位元組順序與每列步距取回 XYZ 與來源 Frame，略過無效座標。[Jazzy PointCloud2](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/PointCloud2.msg)
+
+`toPointCloud2`、`toPoseArray` 與 `toPath` 接受空集合以組裝空快照。`readPoint` 與 `readPose` 驗證並還原標準 ROS 點位和姿態，呼叫端可共用於 PointStamped、PoseStamped、PoseArray 與 Path 顯示。
 
 ## 開發
 
