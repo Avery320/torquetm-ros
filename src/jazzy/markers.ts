@@ -10,21 +10,23 @@ import type {
 import {
   composePoses,
   finite,
+  meshFaces,
   placedGeometry,
   planePoseInFrame,
   polylinePoints,
   positive,
+  primitiveDimensions,
   rosHeader,
   toPoint,
   rosPose,
-  toMesh,
-  toSolidPrimitive,
+  validRosTime,
   type RosPoint,
   type RosPose,
 } from './shapes.js';
 
 export const ROS_MARKER_TYPE = 'visualization_msgs/msg/Marker';
 export const ROS_MARKER_ARRAY_TYPE = 'visualization_msgs/msg/MarkerArray';
+export const ROS_MARKER_ACTIONS = { ADD: 0, DELETE: 2, DELETEALL: 3 } as const;
 
 export const ROS_MARKER_TYPES = {
   ARROW: 0,
@@ -96,8 +98,8 @@ type MarkerGeometry = {
 
 function meshMarker(mesh: TorRosMesh): MarkerGeometry {
   // TRIANGLE_LIST consumes three explicit vertices per face in the source winding.
-  const { vertices, triangles } = toMesh(mesh);
-  return { type: ROS_MARKER_TYPES.TRIANGLE_LIST, scale: UNIT, points: triangles.flatMap(({ vertex_indices }) => vertex_indices.map((index) => vertices[index]!)) };
+  const { vertices, triangles } = meshFaces(mesh);
+  return { type: ROS_MARKER_TYPES.TRIANGLE_LIST, scale: UNIT, points: triangles.flatMap((face) => face.map((index) => vertices[index]!)) };
 }
 
 function primitiveMarker(primitive: TorRosPrimitive): MarkerGeometry {
@@ -105,7 +107,7 @@ function primitiveMarker(primitive: TorRosPrimitive): MarkerGeometry {
     if (!primitive.mesh) throw new Error('A cone needs its existing mesh for RViz.');
     return meshMarker(primitive.mesh);
   }
-  const { dimensions } = toSolidPrimitive(primitive);
+  const dimensions = primitiveDimensions(primitive);
   if (primitive.shape === 'box') return { type: ROS_MARKER_TYPES.CUBE, scale: primitive.size };
   if (primitive.shape === 'sphere') {
     const diameter = dimensions[0]! * 2;
@@ -166,14 +168,10 @@ export function toMarkerArray(
   const lineWidth = positive(options.lineWidth ?? 0.002, 'Line width');
   const planeAxisLength = positive(options.planeAxisLength ?? 0.1, 'Plane axis length');
   const lifetime = options.lifetime ?? { sec: 0, nanosec: 0 };
-  if (!Number.isInteger(lifetime.sec) || lifetime.sec < 0 || lifetime.sec > 0x7fffffff
-    || !Number.isInteger(lifetime.nanosec) || lifetime.nanosec < 0 || lifetime.nanosec >= 1_000_000_000) {
-    throw new Error('Invalid Marker lifetime.');
-  }
-  const markers: RosMarker[] = [];
+  if (!validRosTime(lifetime, 0)) throw new Error('Invalid Marker lifetime.');
   const identities = new Set<string>();
 
-  for (const { id, geometry, pose, path } of placedGeometry(items)) {
+  const markers = Array.from(placedGeometry(items), ({ id, geometry, pose, path }): RosMarker => {
     if (path.some((segment) => !segment.trim())) throw new Error('Marker items require stable IDs.');
     // RViz keys markers by namespace and ID. Escape each path segment so it uniquely identifies a leaf.
     const ns = [options.namespace, ...path].map(encodeURIComponent).join('/');
@@ -185,15 +183,15 @@ export function toMarkerArray(
     } catch (error) {
       throw new Error(`${path.join(' / ')}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
-    markers.push({
+    return {
       ...NO_MARKER_ASSETS,
-      header, ns, id: 0, type: data.type, action: 0,
+      header, ns, id: 0, type: data.type, action: ROS_MARKER_ACTIONS.ADD,
       pose: rosPose(composePoses(pose, data.pose)),
       scale: toPoint(data.scale),
       color, points: data.points ?? [], colors: data.colors ?? [],
       lifetime, frame_locked: false,
-    });
-  }
+    };
+  });
 
   if (!markers.length) throw new Error('No geometry to publish.');
   return { markers };
@@ -207,5 +205,5 @@ export function toMarker(item: TorRosGeometryItem, frame: TorRosFrame, options: 
 
 /** ROS Marker DELETE addresses one previously published namespace and ID. */
 export function toMarkerDelete(marker: RosMarker): RosMarker {
-  return { ...marker, action: 2, points: [], colors: [], lifetime: { sec: 0, nanosec: 0 } };
+  return { ...marker, action: ROS_MARKER_ACTIONS.DELETE, points: [], colors: [], lifetime: { sec: 0, nanosec: 0 } };
 }

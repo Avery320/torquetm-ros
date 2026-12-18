@@ -1,5 +1,5 @@
 import type { TorRosFrame, TorRosGeometryItem } from '../geometry-spec.js';
-import { point32, pointsInFrame, rosHeader } from './shapes.js';
+import { placedGeometry, point32, rosHeader, toPoint } from './shapes.js';
 
 export const ROS_POINT_CLOUD_TYPE = 'sensor_msgs/msg/PointCloud2';
 
@@ -45,7 +45,10 @@ const FIELD_TYPES = {
 /** Pack evaluated points in the message frame as an unorganized XYZ point cloud. */
 export function toPointCloud2(items: readonly TorRosGeometryItem[], frame: TorRosFrame) {
   const header = rosHeader(frame);
-  const points = pointsInFrame(items);
+  const points = Array.from(placedGeometry(items), ({ geometry, pose }) => {
+    if (geometry.kind !== 'point') throw new Error('Select only Points.');
+    return point32(toPoint(geometry.position, pose));
+  });
   const pointStep = XYZ.length * FLOAT32_BYTES;
   const rowStep = points.length * pointStep;
   if (rowStep > 0xffffffff) throw new Error('PointCloud2 exceeds the maximum row size.');
@@ -53,9 +56,8 @@ export function toPointCloud2(items: readonly TorRosGeometryItem[], frame: TorRo
   const view = new DataView(bytes.buffer);
   const fields = XYZ.map((name, axis) => ({ name, offset: axis * FLOAT32_BYTES, datatype: FLOAT32, count: 1 }));
   for (const [index, point] of points.entries()) {
-    const coordinates = point32(point);
     for (const { name, offset } of fields) {
-      view.setFloat32(index * pointStep + offset, coordinates[name], true);
+      view.setFloat32(index * pointStep + offset, point[name], true);
     }
   }
   return {
@@ -64,12 +66,6 @@ export function toPointCloud2(items: readonly TorRosGeometryItem[], frame: TorRo
     // A byte array can be serialized by both CDR and JSON bridges.
     data: Array.from(bytes),
   };
-}
-
-function readBytes(data: RosPointCloud2['data']): Uint8Array {
-  // Foxglove decodes uint8[] to a buffer. rosbridge may send it as base64 JSON.
-  if (typeof data === 'string') return Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
-  return data instanceof Uint8Array ? data : Uint8Array.from(data);
 }
 
 export function readPointCloud2(message: RosPointCloud2): TorRosPointCloud {
@@ -81,7 +77,10 @@ export function readPointCloud2(message: RosPointCloud2): TorRosPointCloud {
   }
   if (!height || !width) return { frameId, positions: new Float32Array() };
 
-  const bytes = readBytes(message.data);
+  // Foxglove decodes uint8[] to a buffer. rosbridge may send it as base64 JSON.
+  const { data } = message;
+  const bytes = typeof data === 'string' ? Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
+    : data instanceof Uint8Array ? data : Uint8Array.from(data);
   const size = rowStep * height;
   if (!pointStep || rowStep < width * pointStep || !Number.isSafeInteger(size) || size > bytes.byteLength) {
     throw new Error('PointCloud2 data does not match its row and point strides.');

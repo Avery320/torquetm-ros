@@ -58,13 +58,16 @@ export function positive(value: number, label: string): number {
   return value;
 }
 
+/** ROS Time and Duration share int32 seconds and normalized uint32 nanoseconds. */
+export function validRosTime({ sec, nanosec }: TorRosFrame['stamp'], minSeconds = -0x80000000): boolean {
+  return Number.isInteger(sec) && sec >= minSeconds && sec <= 0x7fffffff
+    && Number.isInteger(nanosec) && nanosec >= 0 && nanosec < 1_000_000_000;
+}
+
 export function rosHeader({ frameId, stamp }: TorRosFrame) {
   const frame_id = frameId.trim();
   if (!frame_id) throw new Error('A ROS reference frame is required.');
-  if (!Number.isInteger(stamp.sec) || stamp.sec < -2147483648 || stamp.sec > 2147483647
-    || !Number.isInteger(stamp.nanosec) || stamp.nanosec < 0 || stamp.nanosec >= 1_000_000_000) {
-    throw new Error('Invalid ROS timestamp.');
-  }
+  if (!validRosTime(stamp)) throw new Error('Invalid ROS timestamp.');
   return { frame_id, stamp: { ...stamp } };
 }
 
@@ -142,15 +145,6 @@ export function toPointStamped(point: TorRosPoint, frame: TorRosFrame, pose?: To
   return { header: rosHeader(frame), point: toPoint(point, pose) };
 }
 
-export function pointsInFrame(items: readonly TorRosGeometryItem[]): RosPoint[] {
-  const points: RosPoint[] = [];
-  for (const { geometry, pose } of placedGeometry(items)) {
-    if (geometry.kind !== 'point') throw new Error('Select only Points.');
-    points.push(toPoint(geometry.position, pose));
-  }
-  return points;
-}
-
 export function polylinePoints({ points, closed }: TorRosPolyline): RosPoint[] {
   const result = points.map((point) => toPoint(point));
   const first = result[0];
@@ -198,13 +192,16 @@ export function toPlane(plane: TorRosPlane, pose?: TorRosPose): { coef: [number,
   return { coef: [...normal.toArray(), finite(-normal.dot(origin), 'Plane coefficient')] };
 }
 
-export function toSolidPrimitive(primitive: TorRosPrimitive) {
-  const type = ROS_SOLID_PRIMITIVE_TYPES[primitive.shape];
-  if (primitive.shape === 'box') return { type, dimensions: primitive.size.map((v) => positive(v, 'Box size')), polygon: { points: [] } };
+/** Validate native primitive dimensions once for all ROS geometry encoders. */
+export function primitiveDimensions(primitive: TorRosPrimitive): number[] {
+  if (primitive.shape === 'box') return primitive.size.map((value) => positive(value, 'Box size'));
   const radius = positive(primitive.radius, 'Radius');
   // Jazzy stores cylinder and cone dimensions in height, radius order.
-  const dimensions = primitive.shape === 'sphere' ? [radius] : [positive(primitive.height, 'Height'), radius];
-  return { type, dimensions, polygon: { points: [] } };
+  return primitive.shape === 'sphere' ? [radius] : [positive(primitive.height, 'Height'), radius];
+}
+
+export function toSolidPrimitive(primitive: TorRosPrimitive) {
+  return { type: ROS_SOLID_PRIMITIVE_TYPES[primitive.shape], dimensions: primitiveDimensions(primitive), polygon: { points: [] } };
 }
 
 function validMeshIndex(index: number, vertexCount: number): boolean {
@@ -230,9 +227,7 @@ export function readCollisionShape(shape: RosCollisionShape): TorRosCollisionGeo
     if (!vertices.length || !triangles.length) throw new Error('Mesh requires vertices and triangles.');
     const positions = new Float64Array(vertices.length * 3);
     const indices = new Uint32Array(triangles.length * 3);
-    vertices.forEach(({ x, y, z }, index) => {
-      positions.set([x, y, z].map((value) => finite(value, 'Mesh vertex')), index * 3);
-    });
+    vertices.forEach((vertex, index) => positions.set(readPoint(vertex), index * 3));
     triangles.forEach(({ vertex_indices }, index) => {
       const corners = Array.from(vertex_indices);
       if (corners.length !== 3 || !corners.every((corner) => validMeshIndex(corner, vertices.length))) {
@@ -255,7 +250,8 @@ export function readCollisionShape(shape: RosCollisionShape): TorRosCollisionGeo
   return { kind: 'plane', origin: origin.toArray(), normal: plane.normal.toArray(), direction: direction.toArray() };
 }
 
-export function toMesh({ positions, indices }: TorRosMesh): RosMesh {
+/** Shared validated mesh data for indexed and expanded ROS triangle messages. */
+export function meshFaces({ positions, indices }: TorRosMesh) {
   if (positions.length < 9 || positions.length % 3 !== 0) throw new Error('Mesh positions must contain complete vertices.');
   const vertexCount = positions.length / 3;
   const indexCount = indices?.length ?? vertexCount;
@@ -264,7 +260,7 @@ export function toMesh({ positions, indices }: TorRosMesh): RosMesh {
     const offset = index * 3;
     return toPoint([positions[offset]!, positions[offset + 1]!, positions[offset + 2]!]);
   });
-  const triangles: RosMesh['triangles'][number][] = [];
+  const triangles: [number, number, number][] = [];
   const triangle = new Triangle();
   for (let offset = 0; offset < indexCount; offset += 3) {
     const a = indices ? indices[offset]! : offset;
@@ -278,7 +274,12 @@ export function toMesh({ positions, indices }: TorRosMesh): RosMesh {
     triangle.c.fromArray(positions, c * 3);
     const area = triangle.getArea();
     if (!Number.isFinite(area) || area === 0) throw new Error('Mesh contains a degenerate triangle.');
-    triangles.push({ vertex_indices: [a, b, c] });
+    triangles.push([a, b, c]);
   }
   return { vertices, triangles };
+}
+
+export function toMesh(mesh: TorRosMesh): RosMesh {
+  const { vertices, triangles } = meshFaces(mesh);
+  return { vertices, triangles: triangles.map((vertex_indices) => ({ vertex_indices })) };
 }

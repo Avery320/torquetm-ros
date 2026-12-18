@@ -2,13 +2,10 @@ import type { TorRosFrame, TorRosGeometryItem, TorRosPlane, TorRosPose } from '.
 import { composePoses, placedGeometry, planePoseInFrame, rosHeader, rosPose } from './shapes.js';
 
 export function planePosesInFrame(items: readonly TorRosGeometryItem[]): TorRosPose[] {
-  const poses: TorRosPose[] = [];
-  for (const { geometry, pose } of placedGeometry(items)) {
+  return Array.from(placedGeometry(items), ({ geometry, pose }) => {
     if (geometry.kind !== 'plane') throw new Error('Select only Planes.');
-    poses.push(planePoseInFrame(geometry, pose));
-  }
-  if (!poses.length) throw new Error('Select at least one Plane.');
-  return poses;
+    return planePoseInFrame(geometry, pose);
+  });
 }
 
 function toPose(plane: TorRosPlane, placement?: TorRosPose) {

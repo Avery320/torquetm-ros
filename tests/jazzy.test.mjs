@@ -87,6 +87,8 @@ test('preserves frame placement and order across geometry, pose arrays, paths an
   const moved = toPoseArray(poses, frame, placement).poses;
   assert.deepEqual(moved.map(({ position }) => position.x), [9, 1]);
   assert.deepEqual(toPath(poses, frame, placement).poses.map(({ pose }) => pose), moved);
+  assert.deepEqual(toPoseArray(planePosesInFrame([]), frame).poses, []);
+  assert.deepEqual(toPath(planePosesInFrame([]), frame).poses, []);
   const transform = toTransformStamped(plane, frame, 'tool', placement);
   assert.equal(transform.child_frame_id, 'tool');
   assert.deepEqual(transform.header, { frame_id: 'map', stamp: frame.stamp });
