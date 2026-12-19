@@ -1,5 +1,6 @@
 import type { TorRosFrame, TorRosGeometryItem } from '../geometry-spec.js';
 import { placedGeometry, point32, rosHeader, toPoint } from './shapes.js';
+import { readRosBytes } from './bytes.js';
 
 export const ROS_POINT_CLOUD_TYPE = 'sensor_msgs/msg/PointCloud2';
 
@@ -77,10 +78,7 @@ export function readPointCloud2(message: RosPointCloud2): TorRosPointCloud {
   }
   if (!height || !width) return { frameId, positions: new Float32Array() };
 
-  // Foxglove decodes uint8[] to a buffer. rosbridge may send it as base64 JSON.
-  const { data } = message;
-  const bytes = typeof data === 'string' ? Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
-    : data instanceof Uint8Array ? data : Uint8Array.from(data);
+  const bytes = readRosBytes(message.data);
   const size = rowStep * height;
   if (!pointStep || rowStep < width * pointStep || !Number.isSafeInteger(size) || size > bytes.byteLength) {
     throw new Error('PointCloud2 data does not match its row and point strides.');

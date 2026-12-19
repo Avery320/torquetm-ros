@@ -21,3 +21,4 @@ export {
   ROS_POINT_CLOUD_TYPE, readPointCloud2, toPointCloud2,
   type RosPointCloud2, type RosPointField, type TorRosPointCloud,
 } from './jazzy/point-cloud.js';
+export { readRosBytes } from './jazzy/bytes.js';

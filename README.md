@@ -52,6 +52,8 @@ Marker 的名稱空間由發布來源與物件路徑組成。用同一組 `ns` �
 
 `toPointCloud2`、`toPoseArray` 與 `toPath` 接受空集合以組裝空快照。`readPoint` 與 `readPose` 驗證並還原標準 ROS 點位和姿態，呼叫端可共用於 PointStamped、PoseStamped、PoseArray 與 Path 顯示。
 
+`readRosBytes` 統一解碼 ROSBridge 的 JSON 位元組陣列、Base64 與 CDR buffer，供點雲、影像及其他二進位資料使用。
+
 ## 開發
 
 ```sh

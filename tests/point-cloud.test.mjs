@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readPointCloud2, toPointCloud2 } from '../dist/index.js';
+import { readPointCloud2, readRosBytes, toPointCloud2 } from '../dist/index.js';
 
 const cloud = {
   header: { frame_id: 'lidar' }, width: 2, height: 2, point_step: 24, row_step: 52, is_bigendian: true,
@@ -36,6 +36,7 @@ test('decodes organized big-endian rows with padding and omits invalid XYZ sampl
     assert.equal(decoded.frameId, 'lidar');
     assert.deepEqual([...decoded.positions], [1, 2, 3, 4, 5, 6, -7, 8, 9]);
   }
+  assert.deepEqual([...readRosBytes(new DataView(Uint8Array.of(0, 1, 2, 3).buffer, 1, 2))], [1, 2]);
 });
 
 test('rejects truncated rows and fields outside one record, and allows an empty frame', () => {
