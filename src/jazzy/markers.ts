@@ -103,11 +103,11 @@ function meshMarker(mesh: TorRosMesh): MarkerGeometry {
 }
 
 function primitiveMarker(primitive: TorRosPrimitive): MarkerGeometry {
+  const dimensions = primitiveDimensions(primitive);
   if (primitive.shape === 'cone') {
     if (!primitive.mesh) throw new Error('A cone needs its existing mesh for RViz.');
     return meshMarker(primitive.mesh);
   }
-  const dimensions = primitiveDimensions(primitive);
   if (primitive.shape === 'box') return { type: ROS_MARKER_TYPES.CUBE, scale: primitive.size };
   if (primitive.shape === 'sphere') {
     const diameter = dimensions[0]! * 2;

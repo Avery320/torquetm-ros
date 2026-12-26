@@ -124,11 +124,17 @@ export function* placedGeometry(
   }
 }
 
+function scaledPlaneAxis([x, y, z]: TorRosPoint) {
+  const scale = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+  if (!scale || !Number.isFinite(scale)) throw new Error('Invalid plane axes.');
+  return { vector: new Vector3(x / scale, y / scale, z / scale), scale };
+}
+
 export function planePoseInFrame(plane: TorRosPlane, placement?: TorRosPose): TorRosPose {
   // Use the normal as local Z and rebuild the other axes as a right-handed basis.
-  const normal = new Vector3(...plane.normal).normalize();
-  const y = new Vector3().crossVectors(normal, new Vector3(...plane.direction)).normalize();
-  if (!Number.isFinite(y.lengthSq()) || y.lengthSq() === 0) throw new Error('Invalid plane axes.');
+  const normal = scaledPlaneAxis(plane.normal).vector.normalize();
+  const direction = scaledPlaneAxis(plane.direction).vector.normalize();
+  const y = scaledPlaneAxis(new Vector3().crossVectors(normal, direction).toArray()).vector.normalize();
   const x = new Vector3().crossVectors(y, normal);
   const rotation = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, normal));
   return composePoses(placement, {
@@ -208,6 +214,19 @@ function validMeshIndex(index: number, vertexCount: number): boolean {
   return Number.isInteger(index) && index >= 0 && index < vertexCount && index <= 0xffffffff;
 }
 
+function meshTriangle(positions: ArrayLike<number>, corners: ArrayLike<number>, triangle: Triangle): [number, number, number] {
+  const a = corners[0]!, b = corners[1]!, c = corners[2]!;
+  if (corners.length !== 3 || ![a, b, c].every((index) => validMeshIndex(index, positions.length / 3))) {
+    throw new Error('Mesh triangle has invalid vertex indices (out of range).');
+  }
+  triangle.a.fromArray(positions, a * 3);
+  triangle.b.fromArray(positions, b * 3);
+  triangle.c.fromArray(positions, c * 3);
+  const area = triangle.getArea();
+  if (!Number.isFinite(area) || area === 0) throw new Error('Mesh contains a degenerate triangle.');
+  return [a, b, c];
+}
+
 /** Decode standard collision shapes into the same geometry contract used for publishing. */
 export function readCollisionShape(shape: RosCollisionShape): TorRosCollisionGeometry {
   if (shape.kind === 'primitive') {
@@ -227,13 +246,10 @@ export function readCollisionShape(shape: RosCollisionShape): TorRosCollisionGeo
     if (!vertices.length || !triangles.length) throw new Error('Mesh requires vertices and triangles.');
     const positions = new Float64Array(vertices.length * 3);
     const indices = new Uint32Array(triangles.length * 3);
+    const triangle = new Triangle();
     vertices.forEach((vertex, index) => positions.set(readPoint(vertex), index * 3));
     triangles.forEach(({ vertex_indices }, index) => {
-      const corners = Array.from(vertex_indices);
-      if (corners.length !== 3 || !corners.every((corner) => validMeshIndex(corner, vertices.length))) {
-        throw new Error('Mesh triangle has invalid vertex indices.');
-      }
-      indices.set(corners, index * 3);
+      indices.set(meshTriangle(positions, vertex_indices, triangle), index * 3);
     });
     return { kind: 'mesh', positions, indices };
   }
@@ -242,7 +258,11 @@ export function readCollisionShape(shape: RosCollisionShape): TorRosCollisionGeo
     || !Math.hypot(coefficients[0]!, coefficients[1]!, coefficients[2]!)) {
     throw new Error('Plane requires four finite coefficients and a non-zero normal.');
   }
-  const plane = new Plane(new Vector3(coefficients[0], coefficients[1], coefficients[2]), coefficients[3]).normalize();
+  const { vector, scale } = scaledPlaneAxis([coefficients[0]!, coefficients[1]!, coefficients[2]!]);
+  const length = vector.length();
+  const constant = coefficients[3]! / scale;
+  const normalized = Number.isFinite(constant) ? constant / length : (coefficients[3]! / length) / scale;
+  const plane = new Plane(vector.normalize(), finite(normalized, 'Plane coefficient'));
   const origin = plane.coplanarPoint(new Vector3());
   const direction = new Vector3(1, 0, 0).applyQuaternion(
     new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), plane.normal),
@@ -266,15 +286,7 @@ export function meshFaces({ positions, indices }: TorRosMesh) {
     const a = indices ? indices[offset]! : offset;
     const b = indices ? indices[offset + 1]! : offset + 1;
     const c = indices ? indices[offset + 2]! : offset + 2;
-    if (![a, b, c].every((index) => validMeshIndex(index, vertexCount))) {
-      throw new Error('Mesh triangle index is out of range.');
-    }
-    triangle.a.fromArray(positions, a * 3);
-    triangle.b.fromArray(positions, b * 3);
-    triangle.c.fromArray(positions, c * 3);
-    const area = triangle.getArea();
-    if (!Number.isFinite(area) || area === 0) throw new Error('Mesh contains a degenerate triangle.');
-    triangles.push([a, b, c]);
+    triangles.push(meshTriangle(positions, [a, b, c], triangle));
   }
   return { vertices, triangles };
 }

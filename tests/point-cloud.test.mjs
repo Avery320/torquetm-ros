@@ -41,6 +41,10 @@ test('decodes organized big-endian rows with padding and omits invalid XYZ sampl
 
 test('rejects truncated rows and fields outside one record, and allows an empty frame', () => {
   assert.throws(() => readPointCloud2({ ...cloud, data: Buffer.alloc(103) }), /strides/);
+  assert.throws(() => readPointCloud2({ ...cloud, data: Buffer.alloc(105) }), /strides/);
+  for (const value of [-1, 256, 1.5, '3', NaN]) {
+    assert.throws(() => readRosBytes([value]), /Invalid ROS byte array/);
+  }
   const fields = [...cloud.fields, { name: 'unused', offset: 0, count: 1, datatype: 2 }];
   fields[0] = { ...fields[0], offset: 24 };
   assert.throws(() => readPointCloud2({ ...cloud, fields, data: Buffer.alloc(104) }), /z field/);

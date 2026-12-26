@@ -19,7 +19,7 @@ export interface RosPointCloud2 {
   readonly is_bigendian: boolean;
   readonly point_step: number;
   readonly row_step: number;
-  readonly data: Uint8Array | readonly number[] | string;
+  readonly data: ArrayBuffer | ArrayBufferView | readonly number[] | string;
 }
 
 export interface TorRosPointCloud {
@@ -80,7 +80,7 @@ export function readPointCloud2(message: RosPointCloud2): TorRosPointCloud {
 
   const bytes = readRosBytes(message.data);
   const size = rowStep * height;
-  if (!pointStep || rowStep < width * pointStep || !Number.isSafeInteger(size) || size > bytes.byteLength) {
+  if (!pointStep || rowStep < width * pointStep || !Number.isSafeInteger(size) || size !== bytes.byteLength) {
     throw new Error('PointCloud2 data does not match its row and point strides.');
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

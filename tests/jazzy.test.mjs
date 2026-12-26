@@ -38,6 +38,13 @@ test('converts public geometry into standard Jazzy message fields', () => {
   assert.deepEqual(rosMesh.triangles, [{ vertex_indices: [0, 1, 2] }, { vertex_indices: [0, 2, 3] }]);
   assert.deepEqual(toMesh(readCollisionShape({ kind: 'mesh', value: rosMesh })), rosMesh);
   assert.deepEqual(toPlane(readCollisionShape({ kind: 'plane', value: { coef: [0, 0, 2, -6] } })).coef, [0, 0, 1, -3]);
+  for (const scale of [1e-200, 1e200]) {
+    const decoded = readCollisionShape({ kind: 'plane', value: { coef: [0, 0, scale, -3 * scale] } });
+    assert.deepEqual(toPlane(decoded).coef, [0, 0, 1, -3]);
+    assert.deepEqual(toPlane({ ...plane, normal: [0, 0, scale], direction: [scale, 0, 0] }).coef, [0, 0, 1, -3]);
+  }
+  const smallest = readCollisionShape({ kind: 'plane', value: { coef: [Number.MIN_VALUE, Number.MIN_VALUE, 0, Number.MIN_VALUE] } });
+  assert.ok(Math.abs(toPlane(smallest).coef[3] - Math.SQRT1_2) < 1e-12);
 });
 
 test('uses stable marker identities, composes group poses and expands triangle indices', () => {
@@ -71,6 +78,11 @@ test('reports invalid planes, contours, meshes and duplicate marker identities',
   assert.throws(() => readCollisionShape({ kind: 'mesh', value: {
     ...toMesh(mesh), triangles: [{ vertex_indices: [0, 1, -1] }],
   } }), /invalid vertex indices/);
+  assert.throws(() => readCollisionShape({ kind: 'mesh', value: {
+    ...toMesh(mesh), triangles: [{ vertex_indices: [0, 0, 1] }],
+  } }), /degenerate/);
+  const cone = { kind: 'primitive', shape: 'cone', radius: -1, height: 2, mesh };
+  assert.throws(() => toMarker({ id: 'cone', geometry: cone }, frame, options), /Radius must be positive/);
   const item = { id: 'repeated', geometry: plane };
   assert.throws(() => toMarkerArray([item, item], frame, options), /Duplicate marker identity/);
 });
